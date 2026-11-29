@@ -57,6 +57,7 @@
       configs: [],
       search: "",
       statusFilters: [],
+      showCompletedAs: false, // 기본값: 처리완료 자동 숨김
       sidoFilter: "전체",
       modelFilter: "전체",
       visitorFilter: "전체",
@@ -70,6 +71,7 @@
       orderConfigs: [],
       orderSearch: "",
       orderStatusFilters: [],
+      showCompletedOrder: false, // 기본값: 출고완료 자동 숨김
       orderModelFilter: "전체",
       orderOrdererFilter: "전체",
       orderDestTypeFilter: "전체",
@@ -476,6 +478,7 @@
         return Boolean(
           state.orderSearch ||
           state.orderStatusFilters.length > 0 ||
+          state.showCompletedOrder ||
           state.orderModelFilter !== "전체" ||
           state.orderOrdererFilter !== "전체" ||
           state.orderDestTypeFilter !== "전체" ||
@@ -487,6 +490,7 @@
       return Boolean(
         state.search ||
         state.statusFilters.length > 0 ||
+        state.showCompletedAs ||
         state.sidoFilter !== "전체" ||
         state.modelFilter !== "전체" ||
         state.visitorFilter !== "전체" ||
@@ -510,6 +514,25 @@
       renderRecordsArea();
     }
 
+    // 처리완료 / 출고완료 표시 여부 직접 토글 (우측 상단 버튼용)
+    function toggleShowCompleted() {
+      if (state.activeTab === "order") {
+        state.showCompletedOrder = !state.showCompletedOrder;
+        if (!state.showCompletedOrder) {
+          state.orderStatusFilters = state.orderStatusFilters.filter(sf => normalizeStatus(sf) !== "출고완료");
+        }
+        render();
+        showToast(state.showCompletedOrder ? "👁️ 출고완료 항목이 함께 표시됩니다" : "🙈 출고완료 항목이 숨겨졌습니다");
+        return;
+      }
+      state.showCompletedAs = !state.showCompletedAs;
+      if (!state.showCompletedAs) {
+        state.statusFilters = state.statusFilters.filter(sf => normalizeStatus(sf) !== "처리완료");
+      }
+      render();
+      showToast(state.showCompletedAs ? "👁️ 처리완료 항목이 함께 표시됩니다" : "🙈 처리완료 항목이 숨겨졌습니다");
+    }
+
     function toggleQuickStatusFilter(st) {
       if (state.activeTab === "order") {
         if (st === "전체") {
@@ -521,11 +544,14 @@
         } else {
           const opts = getOrderCfg("shipment_status")?.options || [];
           const matched = opts.find(o => normalizeStatus(o) === normalizeStatus(st)) || st;
+          const isDoneBtn = normalizeStatus(matched) === "출고완료";
           const idx = state.orderStatusFilters.findIndex(item => normalizeStatus(item) === normalizeStatus(matched));
           if (idx >= 0) {
             state.orderStatusFilters.splice(idx, 1);
+            if (isDoneBtn) state.showCompletedOrder = false;
           } else {
             state.orderStatusFilters.push(matched);
+            if (isDoneBtn) state.showCompletedOrder = true;
           }
         }
         render();
@@ -537,11 +563,14 @@
       } else {
         const statusOpts = getCfg("status")?.options || [];
         const matched = statusOpts.find(o => normalizeStatus(o) === normalizeStatus(st)) || st;
+        const isDoneBtn = normalizeStatus(matched) === "처리완료";
         const idx = state.statusFilters.findIndex(item => normalizeStatus(item) === normalizeStatus(matched));
         if (idx >= 0) {
           state.statusFilters.splice(idx, 1);
+          if (isDoneBtn) state.showCompletedAs = false;
         } else {
           state.statusFilters.push(matched);
+          if (isDoneBtn) state.showCompletedAs = true;
         }
       }
       render();
@@ -549,9 +578,23 @@
 
     function setSingleStatusDropdown(val) {
       if (state.activeTab === "order") {
-        state.orderStatusFilters = val === "전체" ? [] : [val];
+        if (val === "전체") {
+          state.orderStatusFilters = [];
+        } else {
+          state.orderStatusFilters = [val];
+          if (normalizeStatus(val) === "출고완료") {
+            state.showCompletedOrder = true;
+          }
+        }
       } else {
-        state.statusFilters = val === "전체" ? [] : [val];
+        if (val === "전체") {
+          state.statusFilters = [];
+        } else {
+          state.statusFilters = [val];
+          if (normalizeStatus(val) === "처리완료") {
+            state.showCompletedAs = true;
+          }
+        }
       }
       render();
     }
@@ -560,6 +603,7 @@
       if (state.activeTab === "order") {
         state.orderSearch = "";
         state.orderStatusFilters = [];
+        state.showCompletedOrder = false;
         state.orderModelFilter = "전체";
         state.orderOrdererFilter = "전체";
         state.orderDestTypeFilter = "전체";
@@ -575,6 +619,7 @@
       }
       state.search = "";
       state.statusFilters = [];
+      state.showCompletedAs = false;
       state.sidoFilter = "전체";
       state.modelFilter = "전체";
       state.visitorFilter = "전체";
@@ -1082,8 +1127,15 @@
 
     function getFilteredRecords() {
       const filtered = state.records.filter(r => {
+        const normRec = normalizeStatus(r.status);
+        const isDoneSelected = state.statusFilters.some(sf => normalizeStatus(sf) === "처리완료");
+
+        // 처리완료 자동 숨김 처리 (표시 토글이 꺼져 있고 '처리완료' 필터도 선택하지 않은 경우 숨김)
+        if (normRec === "처리완료" && !state.showCompletedAs && !isDoneSelected) {
+          return false;
+        }
+
         if (state.statusFilters.length > 0) {
-          const normRec = normalizeStatus(r.status);
           const matched = state.statusFilters.some(sf => normalizeStatus(sf) === normRec);
           if (!matched) return false;
         }
@@ -1161,6 +1213,14 @@
 
     function getFilteredOrderRecords() {
       const filtered = state.orderRecords.filter(r => {
+        const normRec = normalizeStatus(r.shipment_status);
+        const isDoneSelected = state.orderStatusFilters.some(sf => normalizeStatus(sf) === "출고완료");
+
+        // 출고완료 자동 숨김 처리 (표시 토글이 꺼져 있고 '출고완료' 필터도 선택하지 않은 경우 숨김)
+        if (normRec === "출고완료" && !state.showCompletedOrder && !isDoneSelected) {
+          return false;
+        }
+
         if (state.orderStatusFilters.length > 0) {
           const matched = state.orderStatusFilters.some(sf => {
             if (sf === "긴급납기") {
@@ -1402,21 +1462,22 @@
       const baseFiltered = state.records.filter(matchesBaseFilters);
       const filtered = getFilteredRecords();
 
-      const totalCnt = baseFiltered.length;
       const receiptCnt = baseFiltered.filter(r => normalizeStatus(r.status) === "접수").length;
       const partsWaitCnt = baseFiltered.filter(r => normalizeStatus(r.status) === "부품대기").length;
       const externalRepairCnt = baseFiltered.filter(r => normalizeStatus(r.status) === "타업체수리요청").length;
       const programModCnt = baseFiltered.filter(r => normalizeStatus(r.status) === "프로그램수정대기").length;
       const doneCnt = baseFiltered.filter(r => normalizeStatus(r.status) === "처리완료").length;
+      const activeTotalCnt = baseFiltered.length - doneCnt;
 
       const isAllActive = state.statusFilters.length === 0;
       const isStatusSelected = (st) => state.statusFilters.some(sf => normalizeStatus(sf) === normalizeStatus(st));
+      const isDoneSelected = isStatusSelected("처리완료");
 
       return `
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 px-3.5 py-3 mb-3 flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm">
             <button type="button" onclick="toggleQuickStatusFilter('전체')" class="px-3 py-1.5 rounded-xl font-bold transition ${isAllActive ? "bg-slate-800 text-white shadow-sm" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}">
-              전체 <b>${totalCnt}</b>건
+              ${state.showCompletedAs ? "전체" : "진행전체"} <b>${state.showCompletedAs ? baseFiltered.length : activeTotalCnt}</b>건
             </button>
             <button type="button" onclick="toggleQuickStatusFilter('접수')" class="px-3 py-1.5 rounded-xl font-bold transition ${isStatusSelected("접수") ? "bg-blue-600 text-white shadow-sm" : "bg-blue-50 text-blue-700 hover:bg-blue-100"}">
               ${isStatusSelected("접수") ? "✓ " : ""}접수 <b>${receiptCnt}</b>
@@ -1430,19 +1491,28 @@
             <button type="button" onclick="toggleQuickStatusFilter('프로그램 수정 대기')" class="px-3 py-1.5 rounded-xl font-bold transition ${isStatusSelected("프로그램수정대기") ? "bg-indigo-600 text-white shadow-sm" : "bg-indigo-50 text-indigo-700 hover:bg-indigo-100"}">
               ${isStatusSelected("프로그램수정대기") ? "✓ " : ""}프로그램수정 <b>${programModCnt}</b>
             </button>
-            <button type="button" onclick="toggleQuickStatusFilter('처리완료')" class="px-3 py-1.5 rounded-xl font-bold transition ${isStatusSelected("처리완료") ? "bg-emerald-600 text-white shadow-sm" : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"}">
-              ${isStatusSelected("처리완료") ? "✓ " : ""}처리완료 <b>${doneCnt}</b>
+            <button type="button" onclick="toggleQuickStatusFilter('처리완료')" title="클릭 시 처리완료 내역만 보거나 해제합니다" class="px-3 py-1.5 rounded-xl font-bold transition border ${isDoneSelected ? "bg-emerald-600 text-white border-emerald-600 shadow-sm" : (state.showCompletedAs ? "bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100" : "bg-slate-100 text-slate-500 border-dashed border-slate-300 hover:bg-emerald-50 hover:text-emerald-700")}">
+              ${isDoneSelected ? "✓ " : (state.showCompletedAs ? "" : "🙈 ")}처리완료 <b>${doneCnt}</b>
             </button>
           </div>
-          <div class="inline-flex items-center gap-1.5 text-[11px] bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-full font-semibold">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>실시간 동기화
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="toggleShowCompleted()" class="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full font-bold border transition ${state.showCompletedAs ? "bg-emerald-600 text-white border-emerald-600 shadow-2xs" : "bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200"}">
+              ${state.showCompletedAs ? "👁️ 처리완료 함께표시중" : `🙈 처리완료 숨김중 (${doneCnt}건)`}
+            </button>
+            <div class="hidden sm:inline-flex items-center gap-1.5 text-[11px] bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-full font-semibold">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>실시간 동기화
+            </div>
           </div>
         </div>
 
         <div class="text-xs text-slate-500 mb-2 px-1 flex flex-wrap justify-between items-center gap-1">
           <div>
             현재 목록 <b class="text-slate-800">${filtered.length}</b>건 표시 중
-            ${state.statusFilters.length > 0 ? `<span class="text-blue-600 font-semibold ml-1">(${state.statusFilters.join(" + ")} 중복 선택됨 · 다시 누르면 해제)</span>` : `<span class="text-slate-400 ml-1">(상단 상태 버튼 중복 선택 가능)</span>`}
+            ${state.statusFilters.length > 0
+              ? `<span class="text-blue-600 font-semibold ml-1">(${state.statusFilters.join(" + ")} 선택됨 · 다시 누르면 해제)</span>`
+              : (!state.showCompletedAs && doneCnt > 0
+                ? `<span class="text-slate-400 ml-1">(처리완료 ${doneCnt}건 자동 숨김 · 우측 '처리완료' 버튼 클릭 시 표시)</span>`
+                : `<span class="text-slate-400 ml-1">(상단 상태 버튼 중복 선택 가능)</span>`)}
           </div>
           <div class="hidden md:block text-[11px] text-slate-400">💡 Shift + 마우스 휠 또는 표 하단 스크롤바로 좌우 이동</div>
         </div>
@@ -1579,7 +1649,8 @@
       const baseFiltered = state.orderRecords.filter(matchesOrderBaseFilters);
       const filtered = getFilteredOrderRecords();
 
-      const totalCnt = baseFiltered.length;
+      const doneCnt = baseFiltered.filter(r => normalizeStatus(r.shipment_status) === "출고완료").length;
+      const activeTotalCnt = baseFiltered.length - doneCnt;
       const urgentCnt = baseFiltered.filter(r => ["overdue", "dday", "d1"].includes(getOrderDueTheme(r.due_date, r.shipment_status).level)).length;
       const statusOpts = getOrderCfg("shipment_status")?.options || ["제작중","출고대기","출고완료","발주취소"];
       const isAllActive = state.orderStatusFilters.length === 0;
@@ -1591,7 +1662,11 @@
         if (clean === "제작중" || clean === "생산중") return isSelected ? "bg-sky-600 text-white shadow-sm" : "bg-sky-100 text-sky-700 hover:bg-sky-200 border border-sky-200";
         if (clean === "출고대기") return isSelected ? "bg-orange-500 text-white shadow-sm" : "bg-orange-100 text-orange-700 hover:bg-orange-200 border border-orange-200";
         if (clean === "자재준비") return isSelected ? "bg-rose-600 text-white shadow-sm" : "bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200";
-        if (clean === "출고완료") return isSelected ? "bg-emerald-600 text-white shadow-sm" : "bg-emerald-100 text-emerald-700 hover:bg-emerald-200 border border-emerald-200";
+        if (clean === "출고완료") {
+          if (isSelected) return "bg-emerald-600 text-white border border-emerald-600 shadow-sm";
+          if (state.showCompletedOrder) return "bg-emerald-100 text-emerald-700 hover:bg-emerald-200 border border-emerald-300";
+          return "bg-slate-100 text-slate-500 border border-dashed border-slate-300 hover:bg-emerald-50 hover:text-emerald-700";
+        }
         if (clean === "발주취소" || clean === "보류") return isSelected ? "bg-slate-600 text-white shadow-sm" : "bg-slate-200/80 text-slate-700 hover:bg-slate-200 border border-slate-300";
         return isSelected ? "bg-slate-700 text-white shadow-sm" : "bg-slate-100 text-slate-700 hover:bg-slate-200";
       };
@@ -1600,7 +1675,7 @@
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 px-3.5 py-3 mb-3 flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm">
             <button type="button" onclick="toggleQuickStatusFilter('전체')" class="px-3 py-1.5 rounded-xl font-bold transition ${isAllActive ? "bg-slate-800 text-white shadow-sm" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}">
-              전체 <b>${totalCnt}</b>건
+              ${state.showCompletedOrder ? "전체" : "진행전체"} <b>${state.showCompletedOrder ? baseFiltered.length : activeTotalCnt}</b>건
             </button>
             ${urgentCnt > 0 ? `
               <button type="button" onclick="toggleQuickStatusFilter('긴급납기')" class="px-3 py-1.5 rounded-xl font-extrabold transition border ${isOrderStatusSelected("긴급납기") ? "bg-amber-500 text-white border-amber-600 shadow-sm" : "bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100"}">
@@ -1610,21 +1685,32 @@
             ${statusOpts.map(st => {
               const cnt = baseFiltered.filter(r => normalizeStatus(r.shipment_status) === normalizeStatus(st)).length;
               const isSelected = isOrderStatusSelected(st);
+              const isDoneChip = normalizeStatus(st) === "출고완료";
+              const prefix = isSelected ? "✓ " : (isDoneChip && !state.showCompletedOrder ? "🙈 " : "");
               return `
                 <button type="button" onclick="toggleQuickStatusFilter('${st.replace(/'/g, "\\'")}')" class="px-3 py-1.5 rounded-xl font-bold transition ${getChipStyle(st, isSelected)}">
-                  ${isSelected ? "✓ " : ""}${st} <b>${cnt}</b>
+                  ${prefix}${st} <b>${cnt}</b>
                 </button>`;
             }).join("")}
           </div>
-          <div class="inline-flex items-center gap-1.5 text-[11px] bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-full font-semibold">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>실시간 동기화
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="toggleShowCompleted()" class="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full font-bold border transition ${state.showCompletedOrder ? "bg-emerald-600 text-white border-emerald-600 shadow-2xs" : "bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200"}">
+              ${state.showCompletedOrder ? "👁️ 출고완료 함께표시중" : `🙈 출고완료 숨김중 (${doneCnt}건)`}
+            </button>
+            <div class="hidden sm:inline-flex items-center gap-1.5 text-[11px] bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-full font-semibold">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>실시간 동기화
+            </div>
           </div>
         </div>
 
         <div class="text-xs text-slate-500 mb-2 px-1 flex flex-wrap justify-between items-center gap-1">
           <div>
             현재 발주 목록 <b class="text-slate-800">${filtered.length}</b>건 표시 중
-            ${state.orderStatusFilters.length > 0 ? `<span class="text-indigo-600 font-semibold ml-1">(${state.orderStatusFilters.join(" + ")} 중복 선택됨 · 다시 누르면 해제)</span>` : ""}
+            ${state.orderStatusFilters.length > 0
+              ? `<span class="text-indigo-600 font-semibold ml-1">(${state.orderStatusFilters.join(" + ")} 선택됨 · 다시 누르면 해제)</span>`
+              : (!state.showCompletedOrder && doneCnt > 0
+                ? `<span class="text-slate-400 ml-1">(출고완료 ${doneCnt}건 자동 숨김 · 우측 '출고완료' 버튼 클릭 시 표시)</span>`
+                : "")}
           </div>
           <div class="flex items-center gap-3 text-[11px]">
             <span class="hidden md:inline text-slate-400">💡 Shift + 휠 또는 표 하단 스크롤바로 좌우 이동</span>
