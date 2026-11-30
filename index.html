@@ -100,11 +100,66 @@
 
     const SYSTEM_KEYS = [
       "customer_name", "receipt_date", "status", "urgency", "visit_date",
-      "region_sido", "region_sigun", "address_detail", "phone", "model_name",
+      "region_sido", "region_sigun", "address_detail", "phone", "phone2", "model_name",
       "symptom_category", "symptom_detail", "phone_action", "special_note",
       "receipt_channel", "serial_number", "completed_date", "visitor",
       "repair_note", "replaced_parts", "replacement_type", "dealer_name", "dealer_phone"
     ];
+
+    // 새 AS 접수 / 수정 창 전용 입력 순서
+    const AS_MODAL_FIELD_ORDER = [
+      "receipt_date",      // 1. 접수일
+      "status",            // 2. 상태
+      "customer_name",     // 3. 농가명
+      "urgency",           // 4. 긴급도
+      "phone",             // 5. 농가 전화 1
+      "phone2",            // 6. 농가 전화 2
+      "dealer_name",       // 7. 대리점명
+      "dealer_phone",      // 8. 대리점 전화
+      "region_sido",       // 9. 지역(시/도)
+      "region_sigun",      // 10. 지역(시/군)
+      "address_detail",    // 11. 상세주소
+      "model_name",        // 12. 모델명
+      "serial_number",     // 13. 기대번호
+      "symptom_category",  // 14. 증상분류
+      "symptom_detail",    // 15. 접수시 증상
+      "phone_action",      // 16. 유선상 조치 사항
+      "special_note",      // 17. 특이사항
+      "receipt_channel",   // 18. 접수 경로
+      "completed_date",    // 19. 완료 일자 (+ 20. 소요일 자동 표시)
+      "visitor",           // 21. 방문자
+      "repair_note",       // 22. 현장 조치
+      "replaced_parts",    // 23. 교체 부품
+      "replacement_type",  // 24. 교체유형
+      "visit_date"         // 출장예정일 (하단 배치)
+    ];
+
+    const AS_MODAL_LABEL_OVERRIDES = {
+      receipt_date: "접수일",
+      status: "상태",
+      customer_name: "농가명",
+      urgency: "긴급도",
+      phone: "농가 전화 1",
+      phone2: "농가 전화 2",
+      dealer_name: "대리점명",
+      dealer_phone: "대리점 전화",
+      region_sido: "지역(시/도)",
+      region_sigun: "지역(시/군)",
+      address_detail: "상세주소",
+      model_name: "모델명",
+      serial_number: "기대번호",
+      symptom_category: "증상분류",
+      symptom_detail: "접수시 증상",
+      phone_action: "유선상 조치 사항",
+      special_note: "특이사항",
+      receipt_channel: "접수 경로",
+      completed_date: "완료 일자",
+      visitor: "방문자",
+      repair_note: "현장 조치",
+      replaced_parts: "교체 부품",
+      replacement_type: "교체유형",
+      visit_date: "출장예정일"
+    };
 
     const ORDER_SYSTEM_KEYS = [
       "client_name", "shipment_status", "receipt_date", "due_date",
@@ -132,11 +187,13 @@
       { field_key: "remarks", field_label: "비고", field_type: "textarea", options: [], is_system: true, sort_order: 13 }
     ];
 
-    const REQUIRED_KEYS = ["customer_name", "receipt_date", "phone", "model_name"];
-    const ORDER_REQUIRED_KEYS = ["client_name", "receipt_date", "model_name"];
+    // 기존 필수 입력 사항 전체 해제
+    const REQUIRED_KEYS = [];
+    const ORDER_REQUIRED_KEYS = [];
+
     const TEXTAREA_KEYS = ["symptom_detail", "phone_action", "special_note", "repair_note", "remarks"];
     const DATE_KEYS = ["receipt_date", "visit_date", "completed_date", "due_date", "created_at"];
-    const PHONE_KEYS = ["phone", "dealer_phone", "dest_phone"];
+    const PHONE_KEYS = ["phone", "phone2", "dealer_phone", "dest_phone"];
     const NUMBER_KEYS = ["repair_cost", "parts_cost", "vat_cost", "total_cost"];
     const URGENCY_RANK = {
       "매우긴급": 4, "최긴급": 4,
@@ -974,19 +1031,10 @@
       const f = e.target;
 
       const customerName = f.customer_name?.value.trim() || "";
-      const receiptDate = f.receipt_date?.value || "";
+      const receiptDate = f.receipt_date?.value || null;
       const phoneVal = formatKoreanPhone(f.phone?.value.trim() || "");
+      const phone2Val = formatKoreanPhone(f.phone2?.value.trim() || "");
       const modelName = f.model_name?.value.trim() || "";
-
-      const missing = [];
-      if (!customerName) missing.push("고객명");
-      if (!receiptDate) missing.push("접수일자");
-      if (!phoneVal) missing.push("연락처");
-      if (!modelName) missing.push("모델");
-
-      if (missing.length > 0) {
-        return alert(`필수 항목을 모두 입력해야 저장할 수 있습니다.\n(미입력 항목: ${missing.join(", ")})`);
-      }
 
       const customFields = {};
       state.configs.filter(c => !c.is_system).forEach(c => {
@@ -1005,6 +1053,7 @@
         region_sigun: f.region_sigun?.value.trim() || "",
         address_detail: f.address_detail?.value.trim() || "",
         phone: phoneVal,
+        phone2: phone2Val,
         model_name: modelName,
         symptom_category: symptomCatVal,
         symptom_detail: f.symptom_detail?.value.trim() || "",
@@ -1048,17 +1097,8 @@
       const f = e.target;
 
       const clientName = f.client_name?.value.trim() || "";
-      const receiptDate = f.receipt_date?.value || "";
+      const receiptDate = f.receipt_date?.value || null;
       const modelName = f.model_name?.value.trim() || "";
-
-      const missing = [];
-      if (!clientName) missing.push("발주처");
-      if (!receiptDate) missing.push("접수일");
-      if (!modelName) missing.push("모델명");
-
-      if (missing.length > 0) {
-        return alert(`필수 항목을 모두 입력해야 저장할 수 있습니다.\n(미입력 항목: ${missing.join(", ")})`);
-      }
 
       const customFields = {};
       state.orderConfigs.filter(c => !c.is_system).forEach(c => {
@@ -1194,8 +1234,8 @@
       if (state.search) {
         const q = state.search.toLowerCase().trim();
         const qDigits = q.replace(/-/g, "");
-        const target = `${r.customer_name} ${r.phone} ${r.dealer_phone} ${r.model_name} ${r.serial_number} ${r.dealer_name} ${r.visitor} ${r.region_sido} ${r.region_sigun} ${r.address_detail} ${r.symptom_category} ${r.symptom_detail} ${r.created_by}`.toLowerCase();
-        const phoneDigits = `${r.phone || ""} ${r.dealer_phone || ""}`.replace(/-/g, "");
+        const target = `${r.customer_name} ${r.phone} ${r.phone2 || ""} ${r.dealer_phone} ${r.model_name} ${r.serial_number} ${r.dealer_name} ${r.visitor} ${r.region_sido} ${r.region_sigun} ${r.address_detail} ${r.symptom_category} ${r.symptom_detail} ${r.created_by}`.toLowerCase();
+        const phoneDigits = `${r.phone || ""} ${r.phone2 || ""} ${r.dealer_phone || ""}`.replace(/-/g, "");
         if (!target.includes(q) && !(qDigits && phoneDigits.includes(qDigits))) return false;
       }
       return true;
@@ -1497,7 +1537,12 @@
     }
 
     function getCfg(key) {
-      return state.configs.find(c => c.field_key === key);
+      const found = state.configs.find(c => c.field_key === key);
+      if (found) return found;
+      if (key === "phone2") {
+        return { field_key: "phone2", field_label: "농가 전화 2", field_type: "text", options: [], is_system: true };
+      }
+      return null;
     }
 
     function getOrderCfg(key) {
@@ -1637,7 +1682,7 @@
                   <td class="p-3 text-blue-600 font-semibold">${r.visit_date || "-"}</td>
                   <td class="p-3">${r.visitor || "-"}</td>
                   <td class="p-3">${r.region_sido || ""} ${r.region_sigun || ""}</td>
-                  <td class="p-3 font-mono text-xs">${r.phone || ""}</td>
+                  <td class="p-3 font-mono text-xs">${r.phone || ""}${r.phone2 ? ` / ${r.phone2}` : ""}</td>
                   <td class="p-3">${r.model_name || ""} ${r.serial_number ? `<span class="text-xs text-slate-400">(${r.serial_number})</span>` : ""}</td>
                   <td class="p-3">
                     ${r.symptom_category ? r.symptom_category.split(",").map(s => `<span class="inline-block mr-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-xs font-semibold">${s.trim()}</span>`).join("") : "-"}
@@ -1675,7 +1720,7 @@
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold ${statusBadge(r.status)}">${r.status}</span>
                   ${ug ? `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold ${urgencyBadge(ug)}">${ug}</span>` : ""}
-                  <span class="font-extrabold text-base text-slate-900">${r.customer_name}</span>
+                  <span class="font-extrabold text-base text-slate-900">${r.customer_name || "농가명 미입력"}</span>
                 </div>
                 <div class="text-right shrink-0">
                   <div class="text-[11px] font-medium text-slate-400">접수 ${r.receipt_date || ""}</div>
@@ -1708,8 +1753,9 @@
                   ${r.visit_date ? `<span class="text-blue-600 font-bold">출장: ${r.visit_date}</span>${r.visitor ? ` (${r.visitor})` : ""}<br/>` : (r.visitor ? `방문자: ${r.visitor}<br/>` : "")}
                   <span class="text-[11px]">작성: ${createdStr} (${r.created_by}${r.updated_by ? ` → ${r.updated_by}` : ""})</span>
                 </div>
-                <div class="shrink-0">
-                  ${r.phone ? `<a href="tel:${r.phone}" onclick="event.stopPropagation()" class="inline-flex items-center gap-1 bg-emerald-500 active:bg-emerald-600 text-white px-3 py-1.5 rounded-xl font-bold shadow-xs">📞 전화</a>` : ""}
+                <div class="shrink-0 flex gap-1.5">
+                  ${r.phone ? `<a href="tel:${r.phone}" onclick="event.stopPropagation()" class="inline-flex items-center gap-1 bg-emerald-500 active:bg-emerald-600 text-white px-3 py-1.5 rounded-xl font-bold shadow-xs">📞 전화1</a>` : ""}
+                  ${r.phone2 ? `<a href="tel:${r.phone2}" onclick="event.stopPropagation()" class="inline-flex items-center gap-1 bg-teal-600 active:bg-teal-700 text-white px-2.5 py-1.5 rounded-xl font-bold shadow-xs">📞 전화2</a>` : ""}
                 </div>
               </div>
             </div>`;
@@ -2336,7 +2382,8 @@
         </div>`;
     }
 
-    function renderDynamicInput(cfg, val, isRequired = false) {
+    function renderDynamicInput(cfg, val, isRequired = false, customLabel = null) {
+      const displayLabel = customLabel || cfg.field_label;
       const nameAttr = cfg.is_system ? cfg.field_key : `custom_${cfg.field_key}`;
       const reqAttr = isRequired ? "required" : "";
       const isOrderMultiOption = (state.activeTab === "order" && cfg.field_key === "option_add");
@@ -2362,7 +2409,7 @@
         return `
           <div class="${fullSpan} bg-indigo-50/60 border border-indigo-200/80 rounded-2xl p-3">
             <div class="flex justify-between items-center mb-2">
-              <label class="block font-bold text-slate-800">${cfg.field_label} <span class="text-xs font-normal text-indigo-700">(중복 선택 가능)</span></label>
+              <label class="block font-bold text-slate-800">${displayLabel} <span class="text-xs font-normal text-indigo-700">(중복 선택 가능)</span></label>
               <span id="${countId}" class="text-xs font-extrabold text-indigo-700">${selected.length > 0 ? `${selected.length}개 선택됨` : ""}</span>
             </div>
             <input type="hidden" id="${inputId}" name="${nameAttr}" value="${selected.join(", ").replace(/"/g, "&quot;")}" />
@@ -2412,7 +2459,7 @@
       return `
         <div class="${fullSpan}">
           <div class="flex justify-between items-center mb-1">
-            <label class="block font-bold text-xs text-slate-700">${cfg.field_label}${isRequired ? ' <span class="text-red-500 font-bold">*</span>' : ""}</label>
+            <label class="block font-bold text-xs text-slate-700">${displayLabel}${isRequired ? ' <span class="text-red-500 font-bold">*</span>' : ""}</label>
             ${copyBtn}
           </div>
           ${inputHtml}
@@ -2424,7 +2471,8 @@
       const today = new Date().toISOString().slice(0, 10);
       const defaultUrgency = (getCfg("urgency")?.options || []).includes("보통") ? "보통" : "일반";
 
-      const sysCols = SYSTEM_KEYS.map(k => getCfg(k)).filter(Boolean);
+      // AS 접수/수정 창 전용 순서 적용
+      const sysCols = AS_MODAL_FIELD_ORDER.map(k => getCfg(k)).filter(Boolean);
       const customCols = state.configs.filter(c => !c.is_system);
 
       const initReceipt = r.id ? (r.receipt_date || "") : today;
@@ -2448,7 +2496,7 @@
             <div class="flex justify-between items-center border-b border-slate-200 pb-3 sticky top-0 bg-white z-10">
               <div>
                 <h2 class="font-extrabold text-lg text-slate-900">${r.id ? "AS 내역 상세 / 수정" : "새 AS 접수 등록"}</h2>
-                <p class="text-xs text-slate-500 mt-0.5"><span class="text-red-500 font-bold">*</span> 표시는 필수 입력 항목입니다</p>
+                <p class="text-xs text-slate-500 mt-0.5">필요한 항목만 입력해도 바로 저장할 수 있습니다</p>
               </div>
               <button type="button" onclick="state.modalOpen=false;render()" class="text-slate-400 hover:text-slate-700 text-2xl leading-none px-1">&times;</button>
             </div>
@@ -2463,11 +2511,12 @@
                 if (!r.id && c.field_key === "urgency") val = defaultUrgency;
                 if (!r.id && c.field_key === "receipt_channel") val = "전화";
                 if (!r.id && c.field_key === "replacement_type") val = "해당없음";
-                const fieldHtml = renderDynamicInput(c, val, REQUIRED_KEYS.includes(c.field_key));
+                const modalLabel = AS_MODAL_LABEL_OVERRIDES[c.field_key] || c.field_label;
+                const fieldHtml = renderDynamicInput(c, val, false, modalLabel);
                 if (c.field_key === "completed_date") {
                   return fieldHtml + `
                     <div class="col-span-2 bg-emerald-50/80 border border-emerald-200/80 rounded-2xl px-3.5 py-2.5 flex justify-between items-center text-xs sm:text-sm">
-                      <span class="font-bold text-emerald-900">⏱️ 소요일 (접수일자 ~ 처리완료일 자동 계산)</span>
+                      <span class="font-bold text-emerald-900">⏱️ 소요일 (접수일 ~ 완료 일자 자동 계산)</span>
                       <span id="asModalElapsedDisplay" class="font-extrabold text-emerald-700 text-base">${elapsedText}</span>
                     </div>`;
                 }
@@ -2551,7 +2600,7 @@
                   <h2 class="font-extrabold text-lg text-slate-900">${isEditExisting ? "KOASIS 발주 내역 상세 / 수정" : "새 KOASIS 발주 등록"}</h2>
                   ${state.isCopiedOrder ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-amber-100 text-amber-800 border border-amber-300">📋 동일 스펙 복사 등록중</span>` : ""}
                 </div>
-                <p class="text-xs text-slate-500 mt-0.5"><span class="text-red-500 font-bold">*</span> 표시는 필수 입력 항목입니다</p>
+                <p class="text-xs text-slate-500 mt-0.5">필요한 항목만 입력해도 바로 저장할 수 있습니다</p>
               </div>
               <button type="button" onclick="state.modalOpen=false;state.isCopiedOrder=false;render()" class="text-slate-400 hover:text-slate-700 text-2xl leading-none px-1">&times;</button>
             </div>
@@ -2564,7 +2613,7 @@
                 if (!hasPrefill && c.field_key === "receipt_date") val = today;
                 if (!hasPrefill && c.field_key === "shipment_status") val = defaultFirstStatus;
 
-                const fieldHtml = renderDynamicInput(c, val, ORDER_REQUIRED_KEYS.includes(c.field_key));
+                const fieldHtml = renderDynamicInput(c, val, false);
                 if (c.field_key === "due_date") {
                   return fieldHtml + `
                     <div class="col-span-2 bg-indigo-50/80 border border-indigo-200/80 rounded-2xl px-3.5 py-2.5 flex justify-between items-center text-xs sm:text-sm">
