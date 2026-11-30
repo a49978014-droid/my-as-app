@@ -33,6 +33,25 @@
       background: #64748b;
     }
   </style>
+  <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+  <script>
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    OneSignalDeferred.push(async function(OneSignal) {
+      await OneSignal.init({
+        appId: "7a654357-2ee0-41ed-a5c7-fe832d8c034b",
+      });
+
+      const updatePushState = () => {
+        if (typeof state !== "undefined") {
+          state.pushOptedIn = Boolean(OneSignal.User.PushSubscription.optedIn);
+          if (state.user && typeof render === "function") render();
+        }
+      };
+
+      updatePushState();
+      OneSignal.User.PushSubscription.addEventListener("change", updatePushState);
+    });
+  </script>
 </head>
 <body class="text-gray-800 antialiased">
   <div id="app"></div>
@@ -179,7 +198,8 @@
       exportModalOpen: false,
       editingRecord: null,
       isCopiedOrder: false,
-      isSyncing: false
+      isSyncing: false,
+      pushOptedIn: false
     };
 
     const SYSTEM_KEYS = [
@@ -976,7 +996,33 @@
       render();
       showToast("🔄 최신 내역으로 새로고침 완료");
     }
-
+async function requestPushPermission() {
+      if (!window.OneSignalDeferred) {
+        return showToast("알림 모듈을 불러오는 중입니다. 잠시 후 다시 눌러주세요.");
+      }
+      window.OneSignalDeferred.push(async function(OneSignal) {
+        try {
+          await OneSignal.Notifications.requestPermission();
+          if (state.username) {
+            await OneSignal.login(state.username);
+            await OneSignal.User.addTags({
+              username: state.username,
+              role_level: state.roleLevel || "user"
+            });
+          }
+          state.pushOptedIn = Boolean(OneSignal.User.PushSubscription.optedIn);
+          render();
+          if (state.pushOptedIn) {
+            showToast("🔔 푸시 알림이 활성화되었습니다!");
+          } else {
+            showToast("⚠️ 브라우저 설정에서 알림 권한을 허용해 주세요.");
+          }
+        } catch (err) {
+          console.error(err);
+          showToast("알림 설정 오류: " + (err.message || "권한 차단됨"));
+        }
+      });
+    }
     async function init() {
       const { data: { session } } = await sb.auth.getSession();
       if (session) {
@@ -2408,6 +2454,9 @@
               </span>
             </div>
             <div class="flex items-center gap-1.5 text-xs flex-wrap">
+            <button type="button" onclick="requestPushPermission()" class="px-2.5 py-1.5 rounded-xl font-extrabold shadow-xs transition ${state.pushOptedIn ? "bg-emerald-900/80 text-emerald-300 border border-emerald-600/70 hover:bg-emerald-800" : "bg-amber-400 hover:bg-amber-300 text-slate-950 animate-pulse"}">
+                ${state.pushOptedIn ? "🔔 알림ON" : "🔔 알림켜기"}
+              </button>
               <button id="refreshBtn" onclick="manualRefresh()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 rounded-xl font-semibold transition">🔄 새로고침</button>
               ${isAdminRole() ? `
                 <button onclick="state.permModalOpen=true;render()" class="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl font-extrabold shadow-xs transition">${state.roleLevel === "master" ? "👑" : "🛡️"} 권한관리</button>
