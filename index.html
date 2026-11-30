@@ -46,6 +46,76 @@
     const SAVED_CREDS_KEY = "as_app_saved_creds_v1";
     let realtimeChannel = null;
 
+    // 대한민국 17개 시/도별 시/군/구 목록
+    const KOREA_REGIONS = {
+      "서울": ["강남구","강동구","강북구","강서구","관악구","광진구","구로구","금천구","노원구","도봉구","동대문구","동작구","마포구","서대문구","서초구","성동구","성북구","송파구","양천구","영등포구","용산구","은평구","종로구","중구","중랑구"],
+      "경기": ["수원시","성남시","고양시","용인시","부천시","안산시","안양시","남양주시","화성시","평택시","의정부시","시흥시","파주시","광명시","김포시","군포시","광주시","이천시","양주시","오산시","구리시","안성시","포천시","의왕시","하남시","여주시","양평군","동두천시","과천시","가평군","연천군"],
+      "인천": ["중구","동구","미추홀구","연수구","남동구","부평구","계양구","서구","강화군","옹진군"],
+      "강원": ["춘천시","원주시","강릉시","동해시","태백시","속초시","삼척시","홍천군","횡성군","영월군","평창군","정선군","철원군","화천군","양구군","인제군","고성군","양양군"],
+      "충북": ["청주시","충주시","제천시","보은군","옥천군","영동군","증평군","진천군","괴산군","음성군","단양군"],
+      "충남": ["천안시","공주시","보령시","아산시","서산시","논산시","계룡시","당진시","금산군","부여군","서천군","청양군","홍성군","예산군","태안군"],
+      "대전": ["동구","중구","서구","유성구","대덕구"],
+      "세종": ["세종시"],
+      "전북": ["전주시","군산시","익산시","정읍시","남원시","김제시","완주군","진안군","무주군","장수군","임실군","순창군","고창군","부안군"],
+      "전남": ["목포시","여수시","순천시","나주시","광양시","담양군","곡성군","구례군","고흥군","보성군","화순군","장흥군","강진군","해남군","영암군","무안군","함평군","영광군","장성군","완도군","진도군","신안군"],
+      "광주": ["동구","서구","남구","북구","광산구"],
+      "경북": ["포항시","경주시","김천시","안동시","구미시","영주시","영천시","상주시","문경시","경산시","의성군","청송군","영양군","영덕군","청도군","고령군","성주군","칠곡군","예천군","봉화군","울진군","울릉군"],
+      "경남": ["창원시","진주시","통영시","사천시","김해시","밀양시","거제시","양산시","의령군","함안군","창녕군","고성군","남해군","하동군","산청군","함양군","거창군","합천군"],
+      "대구": ["중구","동구","서구","남구","북구","수성구","달서구","달성군","군위군"],
+      "울산": ["중구","남구","동구","북구","울주군"],
+      "부산": ["중구","서구","동구","영도구","부산진구","동래구","남구","북구","해운대구","사하구","금정구","강서구","연제구","수영구","사상구","기장군"],
+      "제주": ["제주시","서귀포시"]
+    };
+
+    function getSigunOptionsForSido(sido) {
+      const clean = String(sido || "").trim();
+      if (!clean) return [];
+      if (KOREA_REGIONS[clean]) return KOREA_REGIONS[clean];
+      if (clean.startsWith("서울")) return KOREA_REGIONS["서울"];
+      if (clean.startsWith("경기")) return KOREA_REGIONS["경기"];
+      if (clean.startsWith("인천")) return KOREA_REGIONS["인천"];
+      if (clean.startsWith("강원")) return KOREA_REGIONS["강원"];
+      if (clean.startsWith("충청북") || clean === "충북") return KOREA_REGIONS["충북"];
+      if (clean.startsWith("충청남") || clean === "충남") return KOREA_REGIONS["충남"];
+      if (clean.startsWith("대전")) return KOREA_REGIONS["대전"];
+      if (clean.startsWith("세종")) return KOREA_REGIONS["세종"];
+      if (clean.startsWith("전라북") || clean.startsWith("전북")) return KOREA_REGIONS["전북"];
+      if (clean.startsWith("전라남") || clean === "전남") return KOREA_REGIONS["전남"];
+      if (clean.startsWith("광주")) return KOREA_REGIONS["광주"];
+      if (clean.startsWith("경상북") || clean === "경북") return KOREA_REGIONS["경북"];
+      if (clean.startsWith("경상남") || clean === "경남") return KOREA_REGIONS["경남"];
+      if (clean.startsWith("대구")) return KOREA_REGIONS["대구"];
+      if (clean.startsWith("울산")) return KOREA_REGIONS["울산"];
+      if (clean.startsWith("부산")) return KOREA_REGIONS["부산"];
+      if (clean.startsWith("제주")) return KOREA_REGIONS["제주"];
+      return [];
+    }
+
+    function updateSigunSelectOptions(sidoVal, currentSigun = "") {
+      const form = document.getElementById("asRecordForm");
+      const sigunEl = form?.region_sigun;
+      if (!sigunEl) return;
+
+      const regionList = getSigunOptionsForSido(sidoVal);
+      const customOpts = getCfg("region_sigun")?.options || [];
+      const merged = Array.from(new Set([...regionList, ...customOpts]));
+
+      if (!sidoVal) {
+        sigunEl.innerHTML = `<option value="">시/도를 먼저 선택하세요</option>` +
+          (currentSigun ? `<option value="${currentSigun}" selected>${currentSigun}</option>` : "");
+        return;
+      }
+
+      let html = `<option value="">시/군 선택</option>`;
+      merged.forEach(sg => {
+        html += `<option value="${sg}" ${currentSigun === sg ? "selected" : ""}>${sg}</option>`;
+      });
+      if (currentSigun && !merged.includes(currentSigun)) {
+        html += `<option value="${currentSigun}" selected>${currentSigun}</option>`;
+      }
+      sigunEl.innerHTML = html;
+    }
+
     let state = {
       activeTab: "as", // "as" (AS 접수 대장) | "order" (KOASIS 발주 대장)
       user: null,
@@ -2153,7 +2223,7 @@
         `;
       } else {
         const statusOpts = getCfg("status")?.options || ["접수","처리중","부품대기","타업체 수리 요청","프로그램 수정 대기","처리완료","보류"];
-        const sidoOpts = getCfg("region_sido")?.options || ["서울","경기","인천","강원","충북","충남","대전","세종","전북","전남","광주","경북","경남","대구","울산","부산","제주"];
+        const sidoOpts = getCfg("region_sido")?.options || Object.keys(KOREA_REGIONS);
 
         const modelSet = new Set([
           ...(getCfg("model_name")?.options || []),
@@ -2382,7 +2452,7 @@
         </div>`;
     }
 
-    function renderDynamicInput(cfg, val, isRequired = false, customLabel = null) {
+    function renderDynamicInput(cfg, val, isRequired = false, customLabel = null, extraContext = {}) {
       const displayLabel = customLabel || cfg.field_label;
       const nameAttr = cfg.is_system ? cfg.field_key : `custom_${cfg.field_key}`;
       const reqAttr = isRequired ? "required" : "";
@@ -2430,7 +2500,28 @@
       }
 
       let inputHtml = "";
-      if (cfg.field_type === "select") {
+
+      // AS 접수/수정 창: 지역(시/도) 선택 시 지역(시/군) 자동 연동
+      if (state.activeTab === "as" && cfg.field_key === "region_sido") {
+        const opts = (cfg.options && cfg.options.length > 0) ? cfg.options : Object.keys(KOREA_REGIONS);
+        inputHtml = `
+          <select name="${nameAttr}" onchange="updateSigunSelectOptions(this.value)" ${reqAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="">시/도 선택</option>
+            ${opts.map(o => `<option value="${o}" ${val === o ? "selected" : ""}>${o}</option>`).join("")}
+            ${val && !opts.includes(val) ? `<option value="${val}" selected>${val}</option>` : ""}
+          </select>`;
+      } else if (state.activeTab === "as" && cfg.field_key === "region_sigun") {
+        const curSido = extraContext.sidoVal || "";
+        const regionList = getSigunOptionsForSido(curSido);
+        const customOpts = cfg.options || [];
+        const merged = Array.from(new Set([...regionList, ...customOpts]));
+        inputHtml = `
+          <select name="${nameAttr}" ${reqAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="">${curSido ? "시/군 선택" : "시/도를 먼저 선택하세요"}</option>
+            ${merged.map(o => `<option value="${o}" ${val === o ? "selected" : ""}>${o}</option>`).join("")}
+            ${val && !merged.includes(val) ? `<option value="${val}" selected>${val}</option>` : ""}
+          </select>`;
+      } else if (cfg.field_type === "select") {
         const opts = cfg.options || [];
         inputHtml = `
           <select name="${nameAttr}" ${reqAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
@@ -2478,6 +2569,7 @@
       const initReceipt = r.id ? (r.receipt_date || "") : today;
       const initCompleted = r.completed_date || "";
       const elapsedText = formatLeadDaysText(initReceipt, initCompleted);
+      const curSido = r.region_sido || "";
 
       const payType = r.payment_type ?? "";
       const repair = r.repair_cost || 0;
@@ -2512,7 +2604,7 @@
                 if (!r.id && c.field_key === "receipt_channel") val = "전화";
                 if (!r.id && c.field_key === "replacement_type") val = "해당없음";
                 const modalLabel = AS_MODAL_LABEL_OVERRIDES[c.field_key] || c.field_label;
-                const fieldHtml = renderDynamicInput(c, val, false, modalLabel);
+                const fieldHtml = renderDynamicInput(c, val, false, modalLabel, { sidoVal: curSido });
                 if (c.field_key === "completed_date") {
                   return fieldHtml + `
                     <div class="col-span-2 bg-emerald-50/80 border border-emerald-200/80 rounded-2xl px-3.5 py-2.5 flex justify-between items-center text-xs sm:text-sm">
