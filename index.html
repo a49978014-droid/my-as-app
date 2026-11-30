@@ -123,6 +123,7 @@
       roleLevel: "user", // "master" | "sub_master" | "user"
       isMaster: false,
       allowedTabs: "all", // "all" | "order_only" | "as_only"
+      canEdit: true, // true (수정/등록 가능) | false (읽기 전용)
       teamMembers: [],
       teamUsernames: [],
       // AS 접수 대장 상태
@@ -189,6 +190,7 @@
       "repair_note", "replaced_parts", "replacement_type", "dealer_name", "dealer_phone"
     ];
 
+    // 1번 요청 반영: 접수 경로 다음 -> 출장 예정일, 방문자 옆 -> 완료 일자
     const AS_MODAL_FIELD_ORDER = [
       "receipt_date",      // 1. 접수일
       "status",            // 2. 상태
@@ -208,12 +210,12 @@
       "phone_action",      // 16. 유선상 조치 사항
       "special_note",      // 17. 특이사항
       "receipt_channel",   // 18. 접수 경로
-      "completed_date",    // 19. 완료 일자 (+ 20. 소요일 자동 표시)
-      "visitor",           // 21. 방문자
+      "visit_date",        // 19. 출장 예정일 (접수 경로 다음)
+      "visitor",           // 20. 방문자
+      "completed_date",    // 21. 완료 일자 (방문자 옆 + 아래 소요일 자동 계산)
       "repair_note",       // 22. 현장 조치
       "replaced_parts",    // 23. 교체 부품
-      "replacement_type",  // 24. 교체유형
-      "visit_date"         // 출장예정일
+      "replacement_type"   // 24. 교체유형
     ];
 
     const AS_MODAL_LABEL_OVERRIDES = {
@@ -235,12 +237,12 @@
       phone_action: "유선상 조치 사항",
       special_note: "특이사항",
       receipt_channel: "접수 경로",
-      completed_date: "완료 일자",
+      visit_date: "출장 예정일",
       visitor: "방문자",
+      completed_date: "완료 일자",
       repair_note: "현장 조치",
       replaced_parts: "교체 부품",
-      replacement_type: "교체유형",
-      visit_date: "출장예정일"
+      replacement_type: "교체유형"
     };
 
     const ORDER_SYSTEM_KEYS = [
@@ -269,7 +271,7 @@
       { field_key: "remarks", field_label: "비고", field_type: "textarea", options: [], is_system: true, sort_order: 13 }
     ];
 
-    const TEXTAREA_KEYS = ["symptom_detail", "phone_action", "special_note", "repair_note", "remarks"];
+    const TEXTAREA_KEYS = ["symptom_detail", "phone_action", "special_note", "repair_note", "future_improvement", "remarks"];
     const DATE_KEYS = ["receipt_date", "visit_date", "completed_date", "due_date", "created_at"];
     const PHONE_KEYS = ["phone", "phone2", "dealer_phone", "dest_phone"];
     const NUMBER_KEYS = ["repair_cost", "parts_cost", "vat_cost", "total_cost"];
@@ -289,6 +291,11 @@
 
     function isAdminRole() {
       return state.roleLevel === "master" || state.roleLevel === "sub_master";
+    }
+
+    function canModifyContent() {
+      if (isAdminRole()) return true;
+      return state.canEdit !== false;
     }
 
     function canAccessTab(tab) {
@@ -495,6 +502,7 @@
     }
 
     function toggleMultiSelectChip(btnEl, inputId, wrapId, countId) {
+      if (!canModifyContent()) return;
       const opt = btnEl.getAttribute("data-opt");
       const hiddenInp = document.getElementById(inputId);
       const wrap = document.getElementById(wrapId);
@@ -541,6 +549,7 @@
     function renderExtraAddressesDom() {
       const container = document.getElementById("extraAddressesContainer");
       if (!container) return;
+      const editable = canModifyContent();
       container.innerHTML = state.modalExtraAddresses.map((addrVal, idx) => {
         const num = idx + 2;
         const safeVal = String(addrVal || "").replace(/"/g, "&quot;");
@@ -550,21 +559,23 @@
               <label class="block font-bold text-xs text-slate-600">상세주소 ${num} <span class="text-[11px] font-normal text-slate-400">(기본 주소 복사 제외)</span></label>
               <div class="flex items-center gap-1.5">
                 <button type="button" onclick="copyExtraAddress(${idx})" class="text-[11px] bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-md font-bold">📋 복사</button>
-                <button type="button" onclick="removeExtraAddress(${idx})" class="text-[11px] bg-white hover:bg-red-50 text-red-600 border border-red-200 px-2 py-0.5 rounded-md font-bold">삭제</button>
+                ${editable ? `<button type="button" onclick="removeExtraAddress(${idx})" class="text-[11px] bg-white hover:bg-red-50 text-red-600 border border-red-200 px-2 py-0.5 rounded-md font-bold">삭제</button>` : ""}
               </div>
             </div>
-            <input type="text" value="${safeVal}" oninput="state.modalExtraAddresses[${idx}]=this.value" placeholder="추가 농장/필지 상세주소 ${num} 입력" class="extra-addr-input w-full border border-slate-300 rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <input type="text" value="${safeVal}" ${editable ? "" : "disabled"} oninput="state.modalExtraAddresses[${idx}]=this.value" placeholder="추가 농장/필지 상세주소 ${num} 입력" class="extra-addr-input w-full border border-slate-300 rounded-xl px-3 py-2 text-sm bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           </div>`;
       }).join("");
     }
 
     function addExtraAddress() {
+      if (!canModifyContent()) return;
       syncExtraAddressesFromDom();
       state.modalExtraAddresses.push("");
       renderExtraAddressesDom();
     }
 
     function removeExtraAddress(idx) {
+      if (!canModifyContent()) return;
       syncExtraAddressesFromDom();
       state.modalExtraAddresses.splice(idx, 1);
       renderExtraAddressesDom();
@@ -581,6 +592,7 @@
     }
 
     function duplicateOrderRecord() {
+      if (!canModifyContent()) return showToast("⛔ 읽기 전용 계정은 등록할 수 없습니다.");
       const form = document.getElementById("orderRecordForm");
       if (!form) return;
 
@@ -659,9 +671,9 @@
     // 모바일 전화 선택 팝업 열기
     function openCallSheet(record) {
       const options = [];
-      if (record.phone) options.push({ label: "농가 전화 1", number: record.phone, badgeClass: "bg-emerald-100 text-emerald-800" });
-      if (record.phone2) options.push({ label: "농가 전화 2", number: record.phone2, badgeClass: "bg-teal-100 text-teal-800" });
-      if (record.dealer_phone) options.push({ label: `대리점 전화${record.dealer_name ? ` (${record.dealer_name})` : ""}`, number: record.dealer_phone, badgeClass: "bg-indigo-100 text-indigo-800" });
+      if (record.phone) options.push({ label: "농가 전화 1", number: record.phone });
+      if (record.phone2) options.push({ label: "농가 전화 2", number: record.phone2 });
+      if (record.dealer_phone) options.push({ label: `대리점 전화${record.dealer_name ? ` (${record.dealer_name})` : ""}`, number: record.dealer_phone });
 
       if (options.length === 0) {
         return showToast("등록된 전화번호가 없습니다.");
@@ -974,6 +986,7 @@
         state.roleLevel = resolveRoleLevel(prof);
         state.isMaster = state.roleLevel === "master";
         state.allowedTabs = prof?.allowed_tabs || "all";
+        state.canEdit = prof ? (prof.can_edit !== false) : true;
         enforceTabPermission();
         await loadAllData();
         setupRealtimeSync();
@@ -1001,6 +1014,7 @@
             state.roleLevel = resolveRoleLevel(me);
             state.isMaster = state.roleLevel === "master";
             state.allowedTabs = me.allowed_tabs || "all";
+            state.canEdit = me.can_edit !== false;
           }
         }
       }
@@ -1035,7 +1049,7 @@
       }
     }
 
-    async function updateMemberRoleAndPermission(targetUsername, newAllowedTabs, newRoleLevel) {
+    async function updateMemberRoleAndPermission(targetUsername, newAllowedTabs, newRoleLevel, newCanEdit = null) {
       if (!isAdminRole()) return alert("마스터 또는 서브 마스터 권한이 있는 계정만 변경할 수 있습니다.");
 
       const targetMember = state.teamMembers.find(m => m.username === targetUsername);
@@ -1069,13 +1083,16 @@
       const isNowMaster = newRoleLevel === "master";
       const isNowAdmin = newRoleLevel === "master" || newRoleLevel === "sub_master";
       const finalTabs = isNowAdmin ? "all" : newAllowedTabs;
+      const curCanEdit = targetMember.can_edit !== false;
+      const finalCanEdit = isNowAdmin ? true : (newCanEdit !== null ? newCanEdit : curCanEdit);
 
       const { error } = await sb
         .from("team_profiles")
         .update({
           allowed_tabs: finalTabs,
           is_master: isNowMaster,
-          role_level: newRoleLevel
+          role_level: newRoleLevel,
+          can_edit: finalCanEdit
         })
         .eq("username", targetUsername);
 
@@ -1127,6 +1144,7 @@
       state.roleLevel = resolveRoleLevel(prof);
       state.isMaster = state.roleLevel === "master";
       state.allowedTabs = prof.allowed_tabs || "all";
+      state.canEdit = prof.can_edit !== false;
       enforceTabPermission();
       await loadAllData();
       setupRealtimeSync();
@@ -1144,6 +1162,7 @@
       state.roleLevel = "user";
       state.isMaster = false;
       state.allowedTabs = "all";
+      state.canEdit = true;
       state.permModalOpen = false;
       state.batchModalOpen = false;
       state.callSheetRecord = null;
@@ -1170,6 +1189,9 @@
     }
 
     function openForm(record = null) {
+      if (!record && !canModifyContent()) {
+        return showToast("⛔ 읽기 전용 계정은 새 내역을 등록할 수 없습니다.");
+      }
       state.editingRecord = record;
       state.isCopiedOrder = false;
       state.modalExtraAddresses = Array.isArray(record?.extra_addresses) ? [...record.extra_addresses] : [];
@@ -1293,7 +1315,7 @@
           "추가 상세주소(2,3...)",
           "소요일",
           ...customCols.map(c => c.field_label),
-          "출장비구분", "출장비", "부품비", "부가세", "최종합계", "작성일", "최초작성자", "최종수정자"
+          "출장비구분", "출장비", "부품비", "부가세", "최종합계", "추후 개선 사항", "작성일", "최초작성자", "최종수정자"
         ];
 
         dataRows = rows.map(r => {
@@ -1310,6 +1332,7 @@
             r.parts_cost || 0,
             vat,
             r.total_cost || 0,
+            r.future_improvement || "",
             formatDateTime(r.created_at),
             r.created_by || "",
             r.updated_by || ""
@@ -1373,7 +1396,6 @@
       const table = isOrder ? "order_records" : "as_records";
       const ids = rows.map(r => r.id).filter(Boolean);
 
-      // 100건 단위로 안전하게 분할 삭제
       for (let i = 0; i < ids.length; i += 100) {
         const chunk = ids.slice(i, i + 100);
         const { error } = await sb.from(table).delete().in("id", chunk);
@@ -1412,6 +1434,9 @@
 
     async function saveRecord(e) {
       e.preventDefault();
+      if (!canModifyContent()) {
+        return alert("⛔ 읽기 전용 계정은 내용을 등록하거나 수정할 수 없습니다.");
+      }
       const f = e.target;
       syncExtraAddressesFromDom();
 
@@ -1458,6 +1483,7 @@
         payment_type: f.payment_type?.value || "",
         repair_cost: parseInt(f.repair_cost?.value || 0, 10),
         parts_cost: parseInt(f.parts_cost?.value || 0, 10),
+        future_improvement: f.future_improvement?.value.trim() || "",
         custom_fields: customFields,
         updated_by: state.username,
         updated_at: new Date().toISOString()
@@ -1482,6 +1508,9 @@
 
     async function saveOrderRecord(e) {
       e.preventDefault();
+      if (!canModifyContent()) {
+        return alert("⛔ 읽기 전용 계정은 내용을 등록하거나 수정할 수 없습니다.");
+      }
       const f = e.target;
 
       const clientName = f.client_name?.value.trim() || "";
@@ -1532,6 +1561,9 @@
     }
 
     async function deleteRecord(id) {
+      if (!canModifyContent()) {
+        return alert("⛔ 읽기 전용 계정은 삭제할 수 없습니다.");
+      }
       const table = state.activeTab === "order" ? "order_records" : "as_records";
       const label = state.activeTab === "order" ? "발주 내역" : "AS 내역";
       if (!confirm(`정말 이 ${label}을 삭제할까요?`)) return;
@@ -1546,6 +1578,7 @@
 
     async function addNewField(e) {
       e.preventDefault();
+      if (!canModifyContent()) return;
       const label = document.getElementById("newFieldLabel").value.trim();
       const type = document.getElementById("newFieldType").value;
       const optsRaw = document.getElementById("newFieldOpts").value.trim();
@@ -1566,6 +1599,7 @@
     }
 
     async function saveFieldConfig(id, key) {
+      if (!canModifyContent()) return;
       const cfgTable = state.activeTab === "order" ? "order_field_configs" : "field_configs";
       const typeEl = document.getElementById("type_" + id);
       const optsEl = document.getElementById("opt_" + id);
@@ -1587,6 +1621,7 @@
     }
 
     async function deleteCustomField(id) {
+      if (!canModifyContent()) return;
       const cfgTable = state.activeTab === "order" ? "order_field_configs" : "field_configs";
       if (!confirm("이 추가 항목을 삭제할까요?")) return;
       await sb.from(cfgTable).delete().eq("id", id);
@@ -1623,7 +1658,7 @@
         const q = state.search.toLowerCase().trim();
         const qDigits = q.replace(/-/g, "");
         const extrasStr = Array.isArray(r.extra_addresses) ? r.extra_addresses.join(" ") : "";
-        const target = `${r.customer_name} ${r.phone} ${r.phone2 || ""} ${r.dealer_phone} ${r.model_name} ${r.serial_number} ${r.dealer_name} ${r.visitor} ${r.region_sido} ${r.region_sigun} ${r.address_detail} ${extrasStr} ${r.symptom_category} ${r.symptom_detail} ${r.created_by}`.toLowerCase();
+        const target = `${r.customer_name} ${r.phone} ${r.phone2 || ""} ${r.dealer_phone} ${r.model_name} ${r.serial_number} ${r.dealer_name} ${r.visitor} ${r.region_sido} ${r.region_sigun} ${r.address_detail} ${extrasStr} ${r.symptom_category} ${r.symptom_detail} ${r.future_improvement || ""} ${r.created_by}`.toLowerCase();
         const phoneDigits = `${r.phone || ""} ${r.phone2 || ""} ${r.dealer_phone || ""}`.replace(/-/g, "");
         if (!target.includes(q) && !(qDigits && phoneDigits.includes(qDigits))) return false;
       }
@@ -1943,6 +1978,7 @@
         <div class="text-xs text-slate-500 mb-2 px-1 flex flex-wrap justify-between items-center gap-1">
           <div>
             현재 목록 <b class="text-slate-800">${filtered.length}</b>건 표시 중
+            ${!canModifyContent() ? `<span class="text-amber-700 font-bold ml-1">(🔒 읽기 전용 계정 · 조회만 가능)</span>` : ""}
             ${state.statusFilters.length > 0
               ? `<span class="text-blue-600 font-semibold ml-1">(${state.statusFilters.join(" + ")} 선택됨 · 다시 누르면 해제)</span>`
               : (!state.showCompletedAs && doneCnt > 0
@@ -1961,10 +1997,10 @@
                 ${renderSortTh("urgency", "긴급도")}
                 ${renderSortTh("customer_name", "고객명")}
                 ${renderSortTh("receipt_date", "접수일자")}
-                ${renderSortTh("completed_date", "처리완료일")}
-                ${renderSortTh("elapsed_days", "소요일")}
                 ${renderSortTh("visit_date", "출장예정일")}
                 ${renderSortTh("visitor", "방문자")}
+                ${renderSortTh("completed_date", "처리완료일")}
+                ${renderSortTh("elapsed_days", "소요일")}
                 ${renderSortTh("region_sido", "지역")}
                 ${renderSortTh("phone", "연락처")}
                 ${renderSortTh("model_name", "모델(기대번호)")}
@@ -1975,6 +2011,7 @@
                 ${renderSortTh("parts_cost", "부품비", true)}
                 ${renderSortTh("vat_cost", "부가세", true)}
                 ${renderSortTh("total_cost", "합계금액", true)}
+                ${renderSortTh("future_improvement", "추후 개선 사항")}
                 ${renderSortTh("created_at", "작성일")}
                 ${renderSortTh("created_by", "작성/수정자")}
               </tr>
@@ -1994,10 +2031,10 @@
                   <td class="p-3"><span class="px-2 py-0.5 rounded text-xs font-bold ${urgencyBadge(ug)}">${ug}</span></td>
                   <td class="p-3 font-bold text-slate-900">${r.customer_name}</td>
                   <td class="p-3 text-slate-600">${r.receipt_date || ""}</td>
-                  <td class="p-3 text-emerald-700 font-semibold">${r.completed_date || "-"}</td>
-                  <td class="p-3"><span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold">${elapsedText}</span></td>
                   <td class="p-3 text-blue-600 font-semibold">${r.visit_date || "-"}</td>
                   <td class="p-3">${r.visitor || "-"}</td>
+                  <td class="p-3 text-emerald-700 font-semibold">${r.completed_date || "-"}</td>
+                  <td class="p-3"><span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold">${elapsedText}</span></td>
                   <td class="p-3">${r.region_sido || ""} ${r.region_sigun || ""} ${extraCnt > 0 ? `<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">+${extraCnt}농장</span>` : ""}</td>
                   <td class="p-3 font-mono text-xs">${r.phone || ""}${r.phone2 ? ` / ${r.phone2}` : ""}</td>
                   <td class="p-3">${r.model_name || ""} ${r.serial_number ? `<span class="text-xs text-slate-400">(${r.serial_number})</span>` : ""}</td>
@@ -2010,6 +2047,7 @@
                   <td class="p-3 text-right text-slate-600">${(r.parts_cost || 0).toLocaleString()}원</td>
                   <td class="p-3 text-right text-slate-600">${vat.toLocaleString()}원</td>
                   <td class="p-3 text-right font-extrabold text-slate-900">${(r.total_cost || 0).toLocaleString()}원</td>
+                  <td class="p-3 max-w-xs truncate text-slate-600">${r.future_improvement || "-"}</td>
                   <td class="p-3 text-xs text-slate-600">
                     <div>${createdStr}</div>
                     ${updatedStr ? `<div class="text-[11px] text-slate-400">수정: ${updatedStr}</div>` : ""}
@@ -2029,7 +2067,6 @@
             const vat = getVatAmount(pt, r.repair_cost, r.parts_cost);
             const elapsedText = formatLeadDaysText(r.receipt_date, r.completed_date);
             const createdStr = formatDateTime(r.created_at);
-            // 기본 주소 복사 대상: 지역(시/도) + 지역(시/군) + 상세주소(1번)만 포함
             const baseAddr = `${r.region_sido || ""} ${r.region_sigun || ""} ${r.address_detail || ""}`.replace(/\s+/g, " ").trim();
             const safeBaseAddr = baseAddr.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
             const extras = Array.isArray(r.extra_addresses) ? r.extra_addresses.filter(Boolean) : [];
@@ -2061,6 +2098,7 @@
                 ` : ""}
                 ${r.dealer_name ? `<div class="text-xs text-slate-500">🏢 대리점: ${r.dealer_name} ${r.dealer_phone ? `(${r.dealer_phone})` : ""}</div>` : ""}
                 <div class="text-slate-700 bg-slate-50 border border-slate-100 p-2.5 rounded-xl text-xs leading-relaxed">${r.symptom_detail || "증상 내용 없음"}</div>
+                ${r.future_improvement ? `<div class="text-amber-900 bg-amber-50/70 border border-amber-200/70 p-2.5 rounded-xl text-xs leading-relaxed">💡 <b>추후 개선:</b> ${r.future_improvement}</div>` : ""}
               </div>
               <div class="mt-2.5 bg-blue-50/70 border border-blue-100 px-3 py-2 rounded-xl flex justify-between items-center text-xs">
                 <div class="flex items-center gap-1.5 flex-wrap">
@@ -2147,6 +2185,7 @@
         <div class="text-xs text-slate-500 mb-2 px-1 flex flex-wrap justify-between items-center gap-1">
           <div>
             현재 발주 목록 <b class="text-slate-800">${filtered.length}</b>건 표시 중
+            ${!canModifyContent() ? `<span class="text-amber-700 font-bold ml-1">(🔒 읽기 전용 계정 · 조회만 가능)</span>` : ""}
             ${!isAdminRole() ? `<span class="text-indigo-600 font-bold ml-1">(발주자: '${state.username}' 본인 건만 표시)</span>` : ""}
             ${state.orderStatusFilters.length > 0
               ? `<span class="text-indigo-600 font-semibold ml-1">(${state.orderStatusFilters.join(" + ")} 선택됨 · 다시 누르면 해제)</span>`
@@ -2341,7 +2380,8 @@
       const exportRows = state.exportModalOpen ? getExportTargetRecords() : [];
       const showAsTab = canAccessTab("as");
       const showOrderTab = canAccessTab("order");
-      const roleIcon = state.roleLevel === "master" ? "👑 " : (state.roleLevel === "sub_master" ? "🛡️ " : "");
+      const roleIcon = state.roleLevel === "master" ? "👑 " : (state.roleLevel === "sub_master" ? "🛡️ " : (!canModifyContent() ? "🔒 " : ""));
+      const editable = canModifyContent();
 
       const headerHtml = `
         <header class="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white sticky top-0 z-20 shadow-md">
@@ -2364,7 +2404,7 @@
                 ` : ""}
               </nav>
               <span class="text-xs bg-slate-800 text-emerald-300 border border-slate-700 px-2.5 py-1 rounded-full font-bold">
-                ${roleIcon}${state.username}님
+                ${roleIcon}${state.username}님${!editable ? " (읽기전용)" : ""}
               </span>
             </div>
             <div class="flex items-center gap-1.5 text-xs flex-wrap">
@@ -2373,7 +2413,7 @@
                 <button onclick="state.permModalOpen=true;render()" class="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl font-extrabold shadow-xs transition">${state.roleLevel === "master" ? "👑" : "🛡️"} 권한관리</button>
                 <button onclick="openBatchModal()" class="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-bold shadow-xs transition">🗄️ 백업/정리</button>
               ` : ""}
-              <button onclick="state.configModalOpen=true;render()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 rounded-xl font-semibold transition">⚙️ 항목관리</button>
+              ${editable ? `<button onclick="state.configModalOpen=true;render()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 rounded-xl font-semibold transition">⚙️ 항목관리</button>` : ""}
               <button onclick="openExportModal()" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold shadow-xs transition">📥 엑셀다운</button>
               <button onclick="state.pwModalOpen=true;render()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl font-medium transition">비번변경</button>
               <button onclick="handleLogout()" class="px-2 py-1.5 text-slate-400 hover:text-rose-400 font-medium transition">로그아웃</button>
@@ -2414,7 +2454,7 @@
               <div class="flex gap-2 items-center">
                 <input id="searchInput" type="text" value="${state.orderSearch}" oninput="handleSearchInput(this.value)" placeholder="발주처, 모델명, 기대번호, 발주자, 출고지 주소, 전화번호 검색..." class="flex-1 border border-slate-300 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
                 <button id="resetFilterBtn" onclick="resetFilters()" style="display:${hasAnyActiveFilter() ? "inline-flex" : "none"}" class="shrink-0 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold">초기화</button>
-                <button onclick="openForm()" class="hidden md:inline-flex shrink-0 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white px-4 py-2 rounded-xl text-sm font-extrabold shadow-sm">+ 새 발주 등록</button>
+                ${editable ? `<button onclick="openForm()" class="hidden md:inline-flex shrink-0 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white px-4 py-2 rounded-xl text-sm font-extrabold shadow-sm">+ 새 발주 등록</button>` : ""}
               </div>
 
               <!-- 날짜 검색 바 -->
@@ -2480,7 +2520,7 @@
             <div id="recordsArea">${buildOrderRecordsHtml()}</div>
           </main>
 
-          <button onclick="openForm()" class="md:hidden fixed bottom-5 right-5 bg-gradient-to-r from-indigo-600 to-blue-600 text-white px-5 py-3.5 rounded-full shadow-xl font-extrabold text-sm z-20 active:scale-95 transition">+ 발주 등록</button>
+          ${editable ? `<button onclick="openForm()" class="md:hidden fixed bottom-5 right-5 bg-gradient-to-r from-indigo-600 to-blue-600 text-white px-5 py-3.5 rounded-full shadow-xl font-extrabold text-sm z-20 active:scale-95 transition">+ 발주 등록</button>` : ""}
         `;
       } else {
         const statusOpts = getCfg("status")?.options || ["접수","처리중","부품대기","타업체 수리 요청","프로그램 수정 대기","처리완료","보류"];
@@ -2507,9 +2547,9 @@
           <main class="max-w-7xl mx-auto p-3.5 sm:p-4 pb-24 md:pb-6">
             <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200/80 mb-3 space-y-2.5">
               <div class="flex gap-2 items-center">
-                <input id="searchInput" type="text" value="${state.search}" oninput="handleSearchInput(this.value)" placeholder="고객명, 연락처, 모델, 기대번호, 대리점, 방문자, 지역, 증상 검색..." class="flex-1 border border-slate-300 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <input id="searchInput" type="text" value="${state.search}" oninput="handleSearchInput(this.value)" placeholder="고객명, 연락처, 모델, 기대번호, 대리점, 방문자, 지역, 증상, 개선사항 검색..." class="flex-1 border border-slate-300 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
                 <button id="resetFilterBtn" onclick="resetFilters()" style="display:${hasAnyActiveFilter() ? "inline-flex" : "none"}" class="shrink-0 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold">초기화</button>
-                <button onclick="openForm()" class="hidden md:inline-flex shrink-0 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white px-4 py-2 rounded-xl text-sm font-extrabold shadow-sm">+ 새 AS 접수</button>
+                ${editable ? `<button onclick="openForm()" class="hidden md:inline-flex shrink-0 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white px-4 py-2 rounded-xl text-sm font-extrabold shadow-sm">+ 새 AS 접수</button>` : ""}
               </div>
 
               <!-- 날짜 구간 검색 바 -->
@@ -2564,7 +2604,7 @@
             <div id="recordsArea">${buildRecordsHtml()}</div>
           </main>
 
-          <button onclick="openForm()" class="md:hidden fixed bottom-5 right-5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-5 py-3.5 rounded-full shadow-xl font-extrabold text-sm z-20 active:scale-95 transition">+ AS 접수</button>
+          ${editable ? `<button onclick="openForm()" class="md:hidden fixed bottom-5 right-5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-5 py-3.5 rounded-full shadow-xl font-extrabold text-sm z-20 active:scale-95 transition">+ AS 접수</button>` : ""}
         `;
       }
 
@@ -2576,7 +2616,7 @@
         ${state.modalOpen ? (isOrder ? renderOrderFormModal() : renderFormModal()) : ""}
 
         <!-- 항목 및 옵션 관리 모달 창 -->
-        ${state.configModalOpen ? renderConfigModal() : ""}
+        ${state.configModalOpen && editable ? renderConfigModal() : ""}
 
         <!-- 마스터·서브마스터 전용: 팀원 권한 관리 모달 창 -->
         ${state.permModalOpen && isAdminRole() ? renderPermissionModal() : ""}
@@ -2815,11 +2855,11 @@
       const amIMaster = state.roleLevel === "master";
       return `
         <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div class="bg-white rounded-3xl p-5 w-full max-w-2xl max-h-[88vh] overflow-y-auto space-y-4 text-sm shadow-2xl">
+          <div class="bg-white rounded-3xl p-5 w-full max-w-3xl max-h-[88vh] overflow-y-auto space-y-4 text-sm shadow-2xl">
             <div class="flex justify-between items-center border-b border-slate-200 pb-3 sticky top-0 bg-white z-10">
               <div>
-                <h2 class="font-extrabold text-lg text-slate-900">${amIMaster ? "👑" : "🛡️"} 팀원 계정 및 메뉴 권한 관리</h2>
-                <p class="text-xs text-slate-500 mt-0.5">${amIMaster ? "마스터 계정으로 모든 팀원의 등급과 열람 권한을 관리할 수 있습니다." : "서브 마스터 계정으로 일반 팀원의 권한을 관리할 수 있습니다. (마스터 계정 수정 불가)"}</p>
+                <h2 class="font-extrabold text-lg text-slate-900">${amIMaster ? "👑" : "🛡️"} 팀원 계정 · 메뉴 · 수정 권한 관리</h2>
+                <p class="text-xs text-slate-500 mt-0.5">${amIMaster ? "마스터 계정으로 모든 팀원의 등급, 메뉴 열람, 내용 수정 여부를 관리할 수 있습니다." : "서브 마스터 계정으로 일반 팀원의 권한을 관리할 수 있습니다. (마스터 계정 수정 불가)"}</p>
               </div>
               <button onclick="state.permModalOpen=false;render()" class="text-2xl text-slate-400 hover:text-slate-700">&times;</button>
             </div>
@@ -2828,6 +2868,7 @@
               ${state.teamMembers.map(m => {
                 const mRole = resolveRoleLevel(m);
                 const tabs = m.allowed_tabs || "all";
+                const memberCanEdit = m.can_edit !== false;
                 const isMe = m.username === state.username;
                 const safeName = m.username.replace(/'/g, "\\'");
                 const isLockedForMe = (!amIMaster && mRole === "master");
@@ -2841,6 +2882,8 @@
                 } else if (mRole === "sub_master") {
                   cardStyle = "bg-indigo-50/70 border-indigo-300";
                   roleBadge = `<span class="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-indigo-600 text-white">🛡️ 서브 마스터</span>`;
+                } else if (!memberCanEdit) {
+                  roleBadge = `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">🔒 읽기전용</span>`;
                 }
 
                 return `
@@ -2860,17 +2903,28 @@
                       </div>
                     ` : `
                       <div class="flex items-center gap-2 flex-wrap">
+                        <!-- 열람 대장 선택 -->
                         <select
                           ${isAdminMember ? "disabled" : ""}
-                          onchange="updateMemberRoleAndPermission('${safeName}', this.value, '${mRole}')"
+                          onchange="updateMemberRoleAndPermission('${safeName}', this.value, '${mRole}', ${memberCanEdit})"
                           class="border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-bold bg-white disabled:bg-slate-100 disabled:text-slate-400">
-                          <option value="all" ${tabs === "all" || isAdminMember ? "selected" : ""}>🛠️+📦 전체 대장 허용</option>
-                          <option value="order_only" ${tabs === "order_only" && !isAdminMember ? "selected" : ""}>📦 발주대장만 허용</option>
-                          <option value="as_only" ${tabs === "as_only" && !isAdminMember ? "selected" : ""}>🛠️ 접수대장만 허용</option>
+                          <option value="all" ${tabs === "all" || isAdminMember ? "selected" : ""}>🛠️+📦 전체 대장</option>
+                          <option value="order_only" ${tabs === "order_only" && !isAdminMember ? "selected" : ""}>📦 발주대장만</option>
+                          <option value="as_only" ${tabs === "as_only" && !isAdminMember ? "selected" : ""}>🛠️ 접수대장만</option>
                         </select>
 
+                        <!-- 내용 수정 가능 여부 선택 -->
                         <select
-                          onchange="updateMemberRoleAndPermission('${safeName}', '${tabs}', this.value)"
+                          ${isAdminMember ? "disabled" : ""}
+                          onchange="updateMemberRoleAndPermission('${safeName}', '${tabs}', '${mRole}', this.value === 'true')"
+                          class="border rounded-xl px-2.5 py-1.5 text-xs font-bold disabled:bg-slate-100 disabled:text-slate-400 ${memberCanEdit || isAdminMember ? "border-emerald-300 bg-emerald-50/70 text-emerald-900" : "border-rose-300 bg-rose-50 text-rose-800"}">
+                          <option value="true" ${memberCanEdit || isAdminMember ? "selected" : ""}>✏️ 수정/등록 가능</option>
+                          <option value="false" ${!memberCanEdit && !isAdminMember ? "selected" : ""}>🔒 읽기 전용 (수정불가)</option>
+                        </select>
+
+                        <!-- 계정 등급 선택 -->
+                        <select
+                          onchange="updateMemberRoleAndPermission('${safeName}', '${tabs}', this.value, ${memberCanEdit})"
                           class="border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-extrabold bg-white text-slate-800">
                           <option value="user" ${mRole === "user" ? "selected" : ""}>일반 팀원</option>
                           <option value="sub_master" ${mRole === "sub_master" ? "selected" : ""}>🛡️ 서브 마스터</option>
@@ -2883,9 +2937,9 @@
             </div>
 
             <div class="bg-blue-50/80 border border-blue-200 rounded-2xl p-3 text-xs text-blue-900 space-y-1">
-              <div>• <b>👑 마스터 / 🛡️ 서브 마스터</b>는 모든 대장 열람, 데이터 백업/정리, 발주 대장 전체 조회 권한을 가집니다.</div>
+              <div>• <b>👑 마스터 / 🛡️ 서브 마스터</b>는 모든 대장 열람·수정, 데이터 백업/정리, 발주 대장 전체 조회 권한을 가집니다.</div>
               <div>• <b>🛡️ 서브 마스터</b>는 일반 팀원 권한을 변경할 수 있으나, <b>👑 마스터 계정의 권한은 수정할 수 없습니다.</b></div>
-              <div>• <b>일반 팀원</b>은 발주 대장에서 <b>발주자 이름이 본인 이름과 같은 내역만</b> 볼 수 있습니다.</div>
+              <div>• <b>🔒 읽기 전용</b>으로 설정된 팀원은 새 내역 등록, 기존 내용 수정·삭제가 차단되고 조회 및 전화/주소 복사만 가능합니다.</div>
             </div>
 
             <button onclick="state.permModalOpen=false;render()" class="w-full py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-sm font-bold text-slate-700">닫기</button>
@@ -2896,7 +2950,9 @@
     function renderDynamicInput(cfg, val, isRequired = false, customLabel = null, extraContext = {}) {
       const displayLabel = customLabel || cfg.field_label;
       const nameAttr = cfg.is_system ? cfg.field_key : `custom_${cfg.field_key}`;
-      const reqAttr = isRequired ? "required" : "";
+      const editable = canModifyContent();
+      const disAttr = editable ? "" : "disabled";
+      const reqAttr = (isRequired && editable) ? "required" : "";
       const isOrderMultiOption = (state.activeTab === "order" && cfg.field_key === "option_add");
       const isAsSymptomMulti = (state.activeTab === "as" && cfg.field_key === "symptom_category");
       const isMultiChip = isOrderMultiOption || isAsSymptomMulti;
@@ -2929,10 +2985,10 @@
                 const active = selected.includes(o);
                 const safeOpt = o.replace(/"/g, "&quot;");
                 return `
-                  <button type="button" data-opt="${safeOpt}" onclick="toggleMultiSelectChip(this, '${inputId}', '${wrapId}', '${countId}')"
+                  <button type="button" ${disAttr} data-opt="${safeOpt}" onclick="toggleMultiSelectChip(this, '${inputId}', '${wrapId}', '${countId}')"
                     class="${active
                       ? "px-2.5 py-1.5 rounded-lg text-xs font-bold border transition bg-indigo-600 text-white border-indigo-600 shadow-xs"
-                      : "px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition bg-white text-slate-700 border-slate-300 hover:bg-indigo-50"}">
+                      : "px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition bg-white text-slate-700 border-slate-300 hover:bg-indigo-50"} disabled:opacity-75">
                     ${active ? "✓ " : ""}${o}
                   </button>`;
               }).join("")}
@@ -2945,7 +3001,7 @@
       if (state.activeTab === "as" && cfg.field_key === "region_sido") {
         const opts = (cfg.options && cfg.options.length > 0) ? cfg.options : Object.keys(KOREA_REGIONS);
         inputHtml = `
-          <select name="${nameAttr}" onchange="updateSigunSelectOptions(this.value)" ${reqAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <select name="${nameAttr}" onchange="updateSigunSelectOptions(this.value)" ${reqAttr} ${disAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500">
             <option value="">시/도 선택</option>
             ${opts.map(o => `<option value="${o}" ${val === o ? "selected" : ""}>${o}</option>`).join("")}
             ${val && !opts.includes(val) ? `<option value="${val}" selected>${val}</option>` : ""}
@@ -2956,7 +3012,7 @@
         const customOpts = cfg.options || [];
         const merged = Array.from(new Set([...regionList, ...customOpts]));
         inputHtml = `
-          <select name="${nameAttr}" ${reqAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <select name="${nameAttr}" ${reqAttr} ${disAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500">
             <option value="">${curSido ? "시/군 선택" : "시/도를 먼저 선택하세요"}</option>
             ${merged.map(o => `<option value="${o}" ${val === o ? "selected" : ""}>${o}</option>`).join("")}
             ${val && !merged.includes(val) ? `<option value="${val}" selected>${val}</option>` : ""}
@@ -2964,7 +3020,7 @@
       } else if (cfg.field_type === "select") {
         const opts = cfg.options || [];
         inputHtml = `
-          <select name="${nameAttr}" ${reqAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <select name="${nameAttr}" ${reqAttr} ${disAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500">
             <option value="">선택</option>
             ${opts.map(o => `<option value="${o}" ${val === o ? "selected" : ""}>${o}</option>`).join("")}
             ${val && !opts.includes(val) ? `<option value="${val}" selected>${val}</option>` : ""}
@@ -2973,14 +3029,14 @@
         const onChangeAttr = isOrderDateTrigger
           ? `onchange="updateModalLeadTime()"`
           : (isAsDateTrigger ? `onchange="updateAsModalElapsedDays()"` : "");
-        inputHtml = `<input type="date" name="${nameAttr}" value="${val}" ${onChangeAttr} ${reqAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500" />`;
+        inputHtml = `<input type="date" name="${nameAttr}" value="${val}" ${onChangeAttr} ${reqAttr} ${disAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500" />`;
       } else if (cfg.field_type === "textarea" || TEXTAREA_KEYS.includes(cfg.field_key)) {
-        inputHtml = `<textarea name="${nameAttr}" rows="2" ${reqAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">${val}</textarea>`;
+        inputHtml = `<textarea name="${nameAttr}" rows="2" ${reqAttr} ${disAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500">${val}</textarea>`;
       } else if (isPhone) {
         const formattedPhone = formatKoreanPhone(val);
-        inputHtml = `<input type="tel" name="${nameAttr}" value="${formattedPhone}" oninput="this.value=formatKoreanPhone(this.value)" placeholder="숫자만 입력 (자동 하이픈)" ${reqAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500" />`;
+        inputHtml = `<input type="tel" name="${nameAttr}" value="${formattedPhone}" oninput="this.value=formatKoreanPhone(this.value)" placeholder="숫자만 입력 (자동 하이픈)" ${reqAttr} ${disAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500" />`;
       } else {
-        inputHtml = `<input type="text" name="${nameAttr}" value="${val}" ${reqAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500" />`;
+        inputHtml = `<input type="text" name="${nameAttr}" value="${val}" ${reqAttr} ${disAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500" />`;
       }
 
       if (state.activeTab === "as" && cfg.field_key === "address_detail") {
@@ -2993,10 +3049,10 @@
                 <label class="block font-bold text-xs text-slate-600">상세주소 ${num} <span class="text-[11px] font-normal text-slate-400">(기본 주소 복사 제외)</span></label>
                 <div class="flex items-center gap-1.5">
                   <button type="button" onclick="copyExtraAddress(${idx})" class="text-[11px] bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-md font-bold">📋 복사</button>
-                  <button type="button" onclick="removeExtraAddress(${idx})" class="text-[11px] bg-white hover:bg-red-50 text-red-600 border border-red-200 px-2 py-0.5 rounded-md font-bold">삭제</button>
+                  ${editable ? `<button type="button" onclick="removeExtraAddress(${idx})" class="text-[11px] bg-white hover:bg-red-50 text-red-600 border border-red-200 px-2 py-0.5 rounded-md font-bold">삭제</button>` : ""}
                 </div>
               </div>
-              <input type="text" value="${safeVal}" oninput="state.modalExtraAddresses[${idx}]=this.value" placeholder="추가 농장/필지 상세주소 ${num} 입력" class="extra-addr-input w-full border border-slate-300 rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              <input type="text" value="${safeVal}" ${disAttr} oninput="state.modalExtraAddresses[${idx}]=this.value" placeholder="추가 농장/필지 상세주소 ${num} 입력" class="extra-addr-input w-full border border-slate-300 rounded-xl px-3 py-2 text-sm bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
             </div>`;
         }).join("");
 
@@ -3005,7 +3061,7 @@
             <div class="flex justify-between items-center mb-1 flex-wrap gap-1">
               <label class="block font-bold text-xs text-slate-700">${displayLabel}</label>
               <div class="flex items-center gap-1.5">
-                <button type="button" onclick="addExtraAddress()" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-lg font-bold">+ 상세주소 추가</button>
+                ${editable ? `<button type="button" onclick="addExtraAddress()" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-lg font-bold">+ 상세주소 추가</button>` : ""}
                 <button type="button" onclick="copyModalAddress()" class="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-2.5 py-0.5 rounded-lg font-bold">📋 주소 복사</button>
               </div>
             </div>
@@ -3030,6 +3086,8 @@
 
     function renderFormModal() {
       const r = state.editingRecord || {};
+      const editable = canModifyContent();
+      const disAttr = editable ? "" : "disabled";
       const today = new Date().toISOString().slice(0, 10);
       const defaultUrgency = (getCfg("urgency")?.options || []).includes("보통") ? "보통" : "일반";
 
@@ -3057,8 +3115,11 @@
           <form id="asRecordForm" onsubmit="saveRecord(event)" class="bg-white w-full max-w-2xl rounded-t-3xl md:rounded-3xl p-5 max-h-[92vh] overflow-y-auto space-y-4 shadow-2xl">
             <div class="flex justify-between items-center border-b border-slate-200 pb-3 sticky top-0 bg-white z-10">
               <div>
-                <h2 class="font-extrabold text-lg text-slate-900">${r.id ? "AS 내역 상세 / 수정" : "새 AS 접수 등록"}</h2>
-                <p class="text-xs text-slate-500 mt-0.5">필요한 항목만 입력해도 바로 저장할 수 있습니다</p>
+                <div class="flex items-center gap-2">
+                  <h2 class="font-extrabold text-lg text-slate-900">${r.id ? (editable ? "AS 내역 상세 / 수정" : "AS 내역 상세 조회") : "새 AS 접수 등록"}</h2>
+                  ${!editable ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">🔒 읽기 전용</span>` : ""}
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5">${editable ? "필요한 항목만 입력해도 바로 저장할 수 있습니다" : "읽기 전용 권한으로 내용 수정 및 삭제가 제한됩니다"}</p>
               </div>
               <button type="button" onclick="state.modalOpen=false;render()" class="text-slate-400 hover:text-slate-700 text-2xl leading-none px-1">&times;</button>
             </div>
@@ -3094,11 +3155,12 @@
                 }).join("")}
               </div>` : ""}
 
+            <!-- 비용 항목 -->
             <div class="bg-blue-50/80 border border-blue-200 p-3.5 rounded-2xl space-y-3 text-sm">
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <div>
                   <label class="block font-bold text-xs text-blue-900 mb-1">출장비 구분</label>
-                  <select id="inpPaymentType" name="payment_type" onchange="calcModalTotal()" class="w-full border border-blue-200 rounded-xl px-2 py-2 bg-white font-bold">
+                  <select id="inpPaymentType" name="payment_type" ${disAttr} onchange="calcModalTotal()" class="w-full border border-blue-200 rounded-xl px-2 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 font-bold">
                     <option value="" ${payType===""?"selected":""}>선택</option>
                     <option value="현금" ${payType==="현금"?"selected":""}>현금</option>
                     <option value="세금계산서" ${payType==="세금계산서"?"selected":""}>세금계산서</option>
@@ -3107,11 +3169,11 @@
                 </div>
                 <div>
                   <label class="block font-bold text-xs text-slate-700 mb-1">출장비 (원)</label>
-                  <input id="inpRepairCost" type="number" name="repair_cost" value="${repair}" oninput="calcModalTotal()" class="w-full border border-slate-300 rounded-xl px-2.5 py-2 bg-white" />
+                  <input id="inpRepairCost" type="number" name="repair_cost" value="${repair}" ${disAttr} oninput="calcModalTotal()" class="w-full border border-slate-300 rounded-xl px-2.5 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600" />
                 </div>
                 <div>
                   <label class="block font-bold text-xs text-slate-700 mb-1">부품비 (원)</label>
-                  <input id="inpPartsCost" type="number" name="parts_cost" value="${parts}" oninput="calcModalTotal()" class="w-full border border-slate-300 rounded-xl px-2.5 py-2 bg-white" />
+                  <input id="inpPartsCost" type="number" name="parts_cost" value="${parts}" ${disAttr} oninput="calcModalTotal()" class="w-full border border-slate-300 rounded-xl px-2.5 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600" />
                 </div>
                 <div>
                   <label class="block font-bold text-xs text-indigo-900 mb-1">부가세 (자동)</label>
@@ -3127,11 +3189,17 @@
               </div>
             </div>
 
+            <!-- 2번 요청 반영: 비용 항목 맨 밑에 추후 개선 사항 (현장 조치처럼 큰 칸) -->
+            <div class="text-sm">
+              <label class="block font-bold text-xs text-slate-700 mb-1">추후 개선 사항</label>
+              <textarea name="future_improvement" rows="3" ${disAttr} placeholder="제품·현장 설치·프로그램 등 추후 개선이 필요한 사항을 자유롭게 입력하세요" class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500">${r.future_improvement || ""}</textarea>
+            </div>
+
             <div class="flex justify-between pt-3 border-t border-slate-200">
-              ${r.id ? `<button type="button" onclick="deleteRecord('${r.id}')" class="px-4 py-2.5 text-red-600 bg-red-50 hover:bg-red-100 rounded-xl text-sm font-bold">삭제</button>` : `<div></div>`}
+              ${(r.id && editable) ? `<button type="button" onclick="deleteRecord('${r.id}')" class="px-4 py-2.5 text-red-600 bg-red-50 hover:bg-red-100 rounded-xl text-sm font-bold">삭제</button>` : `<div></div>`}
               <div class="flex gap-2">
-                <button type="button" onclick="state.modalOpen=false;render()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-sm font-bold">취소</button>
-                <button type="submit" class="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-extrabold shadow-sm">저장하기</button>
+                <button type="button" onclick="state.modalOpen=false;render()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-sm font-bold">${editable ? "취소" : "닫기"}</button>
+                ${editable ? `<button type="submit" class="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-extrabold shadow-sm">저장하기</button>` : ""}
               </div>
             </div>
           </form>
@@ -3140,6 +3208,7 @@
 
     function renderOrderFormModal() {
       const r = state.editingRecord || {};
+      const editable = canModifyContent();
       const today = new Date().toISOString().slice(0, 10);
       const isEditExisting = Boolean(r.id);
       const hasPrefill = isEditExisting || state.isCopiedOrder;
@@ -3159,10 +3228,11 @@
             <div class="flex justify-between items-center border-b border-slate-200 pb-3 sticky top-0 bg-white z-10">
               <div>
                 <div class="flex items-center gap-2">
-                  <h2 class="font-extrabold text-lg text-slate-900">${isEditExisting ? "KOASIS 발주 내역 상세 / 수정" : "새 KOASIS 발주 등록"}</h2>
+                  <h2 class="font-extrabold text-lg text-slate-900">${isEditExisting ? (editable ? "KOASIS 발주 내역 상세 / 수정" : "KOASIS 발주 내역 상세 조회") : "새 KOASIS 발주 등록"}</h2>
                   ${state.isCopiedOrder ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-amber-100 text-amber-800 border border-amber-300">📋 동일 스펙 복사 등록중</span>` : ""}
+                  ${!editable ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">🔒 읽기 전용</span>` : ""}
                 </div>
-                <p class="text-xs text-slate-500 mt-0.5">필요한 항목만 입력해도 바로 저장할 수 있습니다</p>
+                <p class="text-xs text-slate-500 mt-0.5">${editable ? "필요한 항목만 입력해도 바로 저장할 수 있습니다" : "읽기 전용 권한으로 내용 수정 및 삭제가 제한됩니다"}</p>
               </div>
               <button type="button" onclick="state.modalOpen=false;state.isCopiedOrder=false;render()" class="text-slate-400 hover:text-slate-700 text-2xl leading-none px-1">&times;</button>
             </div>
@@ -3198,14 +3268,14 @@
 
             <div class="flex flex-wrap justify-between items-center gap-2 pt-3 border-t border-slate-200">
               <div class="flex items-center gap-1.5">
-                ${isEditExisting ? `
+                ${(isEditExisting && editable) ? `
                   <button type="button" onclick="deleteRecord('${r.id}')" class="px-3.5 py-2.5 text-red-600 bg-red-50 hover:bg-red-100 rounded-xl text-sm font-bold">삭제</button>
                   <button type="button" onclick="duplicateOrderRecord()" class="px-3.5 py-2.5 text-amber-900 bg-amber-100/80 hover:bg-amber-200/80 border border-amber-300 rounded-xl text-sm font-extrabold">📋 동일 스펙 복사 등록</button>
                 ` : ""}
               </div>
               <div class="flex gap-2 ml-auto">
-                <button type="button" onclick="state.modalOpen=false;state.isCopiedOrder=false;render()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-sm font-bold">취소</button>
-                <button type="submit" class="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-extrabold shadow-sm">저장하기</button>
+                <button type="button" onclick="state.modalOpen=false;state.isCopiedOrder=false;render()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-sm font-bold">${editable ? "취소" : "닫기"}</button>
+                ${editable ? `<button type="submit" class="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-extrabold shadow-sm">저장하기</button>` : ""}
               </div>
             </div>
           </form>
