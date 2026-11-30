@@ -199,7 +199,10 @@
       editingRecord: null,
       isCopiedOrder: false,
       isSyncing: false,
-      pushOptedIn: false
+      pushOptedIn: false,
+      alertModalOpen: false,
+      orderAlertTime: "09:00",
+      orderAlertEnabled: true
     };
 
     const SYSTEM_KEYS = [
@@ -1022,6 +1025,62 @@ async function requestPushPermission() {
           showToast("알림 설정 오류: " + (err.message || "권한 차단됨"));
         }
       });
+  async function saveOrderAlertSettings(e) {
+      e.preventDefault();
+      if (!isAdminRole()) return alert("⛔ 마스터 또는 서브 마스터만 변경할 수 있습니다.");
+      const newTime = document.getElementById("inpOrderAlertTime")?.value || "09:00";
+      const newEnabled = document.getElementById("inpOrderAlertEnabled")?.checked ?? true;
+
+      const { error } = await sb.from("app_settings").upsert({
+        setting_key: "order_due_alert",
+        alert_time: newTime,
+        alert_enabled: newEnabled,
+        updated_by: state.username,
+        updated_at: new Date().toISOString()
+      });
+
+      if (error) return alert("알림 설정 저장 실패: " + error.message);
+
+      state.orderAlertTime = newTime;
+      state.orderAlertEnabled = newEnabled;
+      state.alertModalOpen = false;
+      render();
+      showToast(newEnabled ? `⏰ 발주 알림 시간이 매일 ${newTime}으로 저장되었습니다.` : "🔕 발주 정기 알림이 꺼졌습니다.");
+    }
+
+    function renderAlertSettingModal() {
+      return `
+        <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <form onsubmit="saveOrderAlertSettings(event)" class="bg-white rounded-3xl p-5 w-full max-w-sm space-y-4 text-sm shadow-2xl">
+            <div class="flex justify-between items-center border-b border-slate-200 pb-2.5">
+              <div>
+                <h2 class="font-extrabold text-lg text-slate-900">⏰ 발주 대장 정기 알림 설정</h2>
+                <p class="text-xs text-slate-500 mt-0.5">마스터 · 서브 마스터 전용 설정</p>
+              </div>
+              <button type="button" onclick="state.alertModalOpen=false;render()" class="text-2xl text-slate-400 hover:text-slate-700">&times;</button>
+            </div>
+
+            <label class="flex items-center justify-between p-3.5 rounded-2xl border border-slate-200 bg-slate-50 cursor-pointer">
+              <div>
+                <div class="font-bold text-slate-900">납기 임박 정기 알림 사용</div>
+                <div class="text-xs text-slate-500 mt-0.5">D-1(내일), 오늘 납기, 지연 건 자동 알림</div>
+              </div>
+              <input id="inpOrderAlertEnabled" type="checkbox" ${state.orderAlertEnabled ? "checked" : ""} class="w-5 h-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+            </label>
+
+            <div class="bg-indigo-50/70 border border-indigo-200 p-3.5 rounded-2xl space-y-1.5">
+              <label class="block font-bold text-indigo-950">매일 알림 울리는 시간 (한국 시간)</label>
+              <input id="inpOrderAlertTime" type="time" step="600" value="${state.orderAlertTime}" class="w-full border border-indigo-300 rounded-xl px-3 py-2.5 bg-white text-base font-extrabold text-indigo-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" required />
+              <p class="text-[11px] text-indigo-700">※ 10분 단위(예: 08:30, 09:00, 14:00)로 설정하는 것을 권장합니다.</p>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-1">
+              <button type="button" onclick="state.alertModalOpen=false;render()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl font-bold text-slate-700">취소</button>
+              <button type="submit" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-extrabold shadow-xs">저장하기</button>
+            </div>
+          </form>
+        </div>`;
+    }
     }
     async function init() {
       const { data: { session } } = await sb.auth.getSession();
@@ -1092,6 +1151,15 @@ async function requestPushPermission() {
         state.orderConfigs = inserted && inserted.length > 0 ? inserted : initRows;
       } else {
         state.orderConfigs = buildDefaultConfigsWithTeam();
+      }
+      const { data: alertCfg } = await sb
+        .from("app_settings")
+        .select("*")
+        .eq("setting_key", "order_due_alert")
+        .maybeSingle();
+      if (alertCfg) {
+        state.orderAlertTime = alertCfg.alert_time || "09:00";
+        state.orderAlertEnabled = alertCfg.alert_enabled !== false;
       }
     }
 
@@ -2503,6 +2571,7 @@ async function requestPushPermission() {
               <div class="flex gap-2 items-center">
                 <input id="searchInput" type="text" value="${state.orderSearch}" oninput="handleSearchInput(this.value)" placeholder="발주처, 모델명, 기대번호, 발주자, 출고지 주소, 전화번호 검색..." class="flex-1 border border-slate-300 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
                 <button id="resetFilterBtn" onclick="resetFilters()" style="display:${hasAnyActiveFilter() ? "inline-flex" : "none"}" class="shrink-0 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold">초기화</button>
+               ${isAdminRole() ? `<button type="button" onclick="state.alertModalOpen=true;render()" class="shrink-0 px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs font-extrabold transition">⏰ ${state.orderAlertEnabled ? state.orderAlertTime : "알림꺼짐"}</button>` : ""}
                 ${editable ? `<button onclick="openForm()" class="hidden md:inline-flex shrink-0 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white px-4 py-2 rounded-xl text-sm font-extrabold shadow-sm">+ 새 발주 등록</button>` : ""}
               </div>
 
@@ -2673,6 +2742,9 @@ async function requestPushPermission() {
         <!-- 마스터·서브마스터 전용: 기간/상태별 데이터 백업 및 일괄 삭제 모달 창 -->
         ${state.batchModalOpen && isAdminRole() ? renderBatchModal() : ""}
 
+        <!-- 마스터·서브마스터 전용: 발주 대장 알림 시간 설정 모달 창 -->
+        ${state.alertModalOpen && isAdminRole() ? renderAlertSettingModal() : ""}
+        
         <!-- 모바일 전화번호 선택 바텀 시트 -->
         ${state.callSheetRecord ? renderCallSheetModal() : ""}
 
