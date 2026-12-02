@@ -32,6 +32,22 @@
     .table-scroll-container::-webkit-scrollbar-thumb:hover {
       background: #64748b;
     }
+    .col-resizer {
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 8px;
+      height: 100%;
+      cursor: col-resize;
+      user-select: none;
+      touch-action: none;
+      z-index: 20;
+    }
+    .col-resizer:hover,
+    .col-resizer.resizing {
+      background: rgba(59, 130, 246, 0.35);
+      border-right: 2px solid #2563eb;
+    }
   </style>
 </head>
 <body class="text-gray-800 antialiased">
@@ -44,7 +60,101 @@
 
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     const SAVED_CREDS_KEY = "as_app_saved_creds_v1";
+    const SAVED_COL_WIDTHS_KEY = "koasis_as_col_widths_v1";
     let realtimeChannel = null;
+
+    const DISPLAY_COLUMNS = [
+      { key: "status", label: "상태", defaultWidth: 105, minWidth: 80, alignRight: false, wrap: false },
+      { key: "urgency", label: "긴급도", defaultWidth: 95, minWidth: 75, alignRight: false, wrap: false },
+      { key: "receipt_date", label: "접수일자", defaultWidth: 115, minWidth: 95, alignRight: false, wrap: false },
+      { key: "customer_name", label: "고객명", defaultWidth: 130, minWidth: 90, alignRight: false, wrap: true },
+      { key: "region_sido", label: "농장주소", defaultWidth: 230, minWidth: 120, alignRight: false, wrap: true },
+      { key: "model_name", label: "모델명(기대번호)", defaultWidth: 185, minWidth: 110, alignRight: false, wrap: true },
+      { key: "symptom_category", label: "증상분류", defaultWidth: 155, minWidth: 100, alignRight: false, wrap: true },
+      { key: "symptom_detail", label: "접수시 증상", defaultWidth: 240, minWidth: 120, alignRight: false, wrap: true },
+      { key: "repair_note", label: "현장조치", defaultWidth: 260, minWidth: 120, alignRight: false, wrap: true },
+      { key: "replaced_parts", label: "교체부품", defaultWidth: 180, minWidth: 100, alignRight: false, wrap: true },
+      { key: "special_note", label: "특이사항", defaultWidth: 220, minWidth: 110, alignRight: false, wrap: true },
+      { key: "future_improvement", label: "추후 개선사항", defaultWidth: 240, minWidth: 110, alignRight: false, wrap: true }
+    ];
+
+    function loadSavedColWidths() {
+      try {
+        const raw = localStorage.getItem(SAVED_COL_WIDTHS_KEY);
+        return raw ? JSON.parse(raw) : {};
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function saveColWidthsToStorage(widths) {
+      try {
+        localStorage.setItem(SAVED_COL_WIDTHS_KEY, JSON.stringify(widths));
+      } catch (e) {}
+    }
+
+    function getColWidth(col) {
+      const w = Number(state.colWidths?.[col.key]);
+      if (!isNaN(w) && w >= col.minWidth) return w;
+      return col.defaultWidth;
+    }
+
+    function resetColWidths() {
+      state.colWidths = {};
+      saveColWidthsToStorage({});
+      renderRecordsArea();
+      showToast("↔️ 열 너비가 기본값으로 초기화되었습니다");
+    }
+
+    function startColumnResize(e, colKey, minWidth) {
+      e.preventDefault();
+      e.stopPropagation();
+
+      const startX = e.clientX;
+      const colSpec = DISPLAY_COLUMNS.find(c => c.key === colKey);
+      const startWidth = getColWidth(colSpec || { key: colKey, defaultWidth: 140, minWidth });
+
+      const thEl = document.querySelector(`th[data-col-key="${colKey}"]`);
+      const resizerEl = e.currentTarget;
+      if (resizerEl) resizerEl.classList.add("resizing");
+      document.body.style.cursor = "col-resize";
+      document.body.style.userSelect = "none";
+
+      let currentWidth = startWidth;
+
+      const applyWidthToDom = (w) => {
+        if (thEl) {
+          thEl.style.width = `${w}px`;
+          thEl.style.minWidth = `${w}px`;
+          thEl.style.maxWidth = `${w}px`;
+        }
+        document.querySelectorAll(`td[data-col-key="${colKey}"]`).forEach(td => {
+          td.style.width = `${w}px`;
+          td.style.minWidth = `${w}px`;
+          td.style.maxWidth = `${w}px`;
+        });
+      };
+
+      const onMouseMove = (moveEvt) => {
+        const delta = moveEvt.clientX - startX;
+        currentWidth = Math.max(minWidth || 75, Math.round(startWidth + delta));
+        applyWidthToDom(currentWidth);
+      };
+
+      const onMouseUp = () => {
+        window.removeEventListener("mousemove", onMouseMove);
+        window.removeEventListener("mouseup", onMouseUp);
+        if (resizerEl) resizerEl.classList.remove("resizing");
+        document.body.style.cursor = "";
+        document.body.style.userSelect = "";
+
+        state.colWidths = { ...(state.colWidths || {}), [colKey]: currentWidth };
+        saveColWidthsToStorage(state.colWidths);
+      };
+
+      window.addEventListener("mousemove", onMouseMove);
+      window.addEventListener("mouseup", onMouseUp);
+    }
 
     const KOREA_REGIONS = {
       "서울": ["강남구","강동구","강북구","강서구","관악구","광진구","구로구","금천구","노원구","도봉구","동대문구","동작구","마포구","서대문구","서초구","성동구","성북구","송파구","양천구","영등포구","용산구","은평구","종로구","중구","중랑구"],
@@ -124,6 +234,7 @@
       teamMembers: [],
       records: [],
       configs: [],
+      colWidths: loadSavedColWidths(),
       search: "",
       statusFilters: [],
       showClosedAs: false,
@@ -1321,15 +1432,64 @@
       return null;
     }
 
-    function renderSortTh(key, label, alignRight = false) {
-      const active = state.sortKey === key;
+    function renderResizableSortTh(col) {
+      const active = state.sortKey === col.key;
+      const w = getColWidth(col);
       const icon = active
         ? (state.sortDir === "asc" ? `<span class="text-blue-600 ml-1">▲</span>` : `<span class="text-blue-600 ml-1">▼</span>`)
         : `<span class="text-gray-300 ml-1">⇅</span>`;
       return `
-        <th onclick="toggleSort('${key}')" class="p-3 cursor-pointer select-none hover:bg-slate-100 transition ${alignRight ? "text-right" : ""} ${active ? "text-blue-700 bg-blue-50" : "bg-slate-50"}">
-          ${label}${icon}
+        <th data-col-key="${col.key}" style="width:${w}px;min-width:${w}px;max-width:${w}px;" class="relative p-3 select-none border-r border-slate-200/70 last:border-r-0 ${active ? "text-blue-700 bg-blue-50" : "bg-slate-50"}">
+          <div onclick="toggleSort('${col.key}')" class="cursor-pointer hover:text-blue-700 transition pr-2 flex items-center ${col.alignRight ? "justify-end" : "justify-between"}">
+            <span class="truncate">${col.label}</span>${icon}
+          </div>
+          <div onmousedown="startColumnResize(event, '${col.key}', ${col.minWidth})" title="드래그하여 열 너비 조절" class="col-resizer"></div>
         </th>`;
+    }
+
+    function renderResizableCellContent(col, r) {
+      const ug = r.urgency || "보통";
+      const baseAddr = `${r.region_sido || ""} ${r.region_sigun || ""} ${r.address_detail || ""}`.replace(/\s+/g, " ").trim();
+      const extraCnt = Array.isArray(r.extra_addresses) ? r.extra_addresses.filter(Boolean).length : 0;
+
+      if (col.key === "status") {
+        return `<span class="inline-block px-2.5 py-1 rounded-full text-xs font-bold ${statusBadge(r.status)}">${r.status}</span>`;
+      }
+      if (col.key === "urgency") {
+        return `<span class="inline-block px-2 py-0.5 rounded text-xs font-bold ${urgencyBadge(ug)}">${ug}</span>`;
+      }
+      if (col.key === "receipt_date") {
+        return `<span class="text-slate-600">${r.receipt_date || "-"}</span>`;
+      }
+      if (col.key === "customer_name") {
+        return `<div class="font-bold text-slate-900 whitespace-normal break-words leading-snug">${r.customer_name || "-"}</div>`;
+      }
+      if (col.key === "region_sido") {
+        return `<div class="text-slate-700 whitespace-normal break-words leading-relaxed">${baseAddr || "-"}${extraCnt > 0 ? ` <span class="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">+${extraCnt}농장</span>` : ""}</div>`;
+      }
+      if (col.key === "model_name") {
+        return `<div class="whitespace-normal break-words leading-snug">${r.model_name || "-"} ${r.serial_number ? `<span class="text-xs text-slate-500">(${r.serial_number})</span>` : ""}</div>`;
+      }
+      if (col.key === "symptom_category") {
+        if (!r.symptom_category) return `<span class="text-slate-400">-</span>`;
+        return `<div class="flex flex-wrap gap-1">${r.symptom_category.split(",").map(s => `<span class="inline-block px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-xs font-semibold">${s.trim()}</span>`).join("")}</div>`;
+      }
+      if (col.key === "symptom_detail") {
+        return `<div class="text-slate-700 whitespace-normal break-words leading-relaxed">${r.symptom_detail || "-"}</div>`;
+      }
+      if (col.key === "repair_note") {
+        return `<div class="text-slate-800 whitespace-normal break-words leading-relaxed">${r.repair_note || "-"}</div>`;
+      }
+      if (col.key === "replaced_parts") {
+        return `<div class="text-slate-700 whitespace-normal break-words leading-relaxed">${r.replaced_parts || "-"}</div>`;
+      }
+      if (col.key === "special_note") {
+        return `<div class="text-slate-600 whitespace-normal break-words leading-relaxed">${r.special_note || "-"}</div>`;
+      }
+      if (col.key === "future_improvement") {
+        return `<div class="text-slate-600 whitespace-normal break-words leading-relaxed">${r.future_improvement || "-"}</div>`;
+      }
+      return `<div class="whitespace-normal break-words">${r[col.key] || "-"}</div>`;
     }
 
     function buildRecordsHtml() {
@@ -1354,6 +1514,7 @@
 
       const isAllActive = state.statusFilters.length === 0;
       const isStatusSelected = (st) => state.statusFilters.some(sf => normalizeStatus(sf) === normalizeStatus(st));
+      const hasCustomWidths = Object.keys(state.colWidths || {}).length > 0;
 
       return `
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 px-3.5 py-3 mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -1386,7 +1547,7 @@
           </div>
         </div>
 
-        <div class="text-xs text-slate-500 mb-2 px-1 flex flex-wrap justify-between items-center gap-1">
+        <div class="text-xs text-slate-500 mb-2 px-1 flex flex-wrap justify-between items-center gap-2">
           <div>
             현재 목록 <b class="text-slate-800">${filtered.length}</b>건 표시 중
             ${!canModifyContent() ? `<span class="text-amber-700 font-bold ml-1">(🔒 읽기 전용 계정 · 조회만 가능)</span>` : ""}
@@ -1396,56 +1557,36 @@
                 ? `<span class="text-slate-400 ml-1">(처리완료·접수취소 ${closedCnt}건 자동 숨김 · 해당 상태 버튼 클릭 시 표시)</span>`
                 : `<span class="text-slate-400 ml-1">(상단 상태 버튼 중복 선택 가능)</span>`)}
           </div>
-          <div class="hidden md:block text-[11px] text-slate-400">💡 Shift + 마우스 휠 또는 표 하단 스크롤바로 좌우 이동</div>
+          <div class="hidden md:flex items-center gap-2 text-[11px] text-slate-500">
+            <span>↔️ 제목 우측 경계선 드래그로 칸 너비 조절 · 문구 자동 줄바꿈</span>
+            ${hasCustomWidths ? `<button type="button" onclick="resetColWidths()" class="px-2 py-0.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-md font-bold">열너비 초기화</button>` : ""}
+          </div>
         </div>
 
-        <!-- PC 테이블 뷰: 12개 추천 순서 표시 -->
+        <!-- PC 테이블 뷰: 엑셀식 열 너비 조절 + 여러 줄 줄바꿈 -->
         <div class="hidden md:block bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-auto max-h-[calc(100vh-220px)] table-scroll-container">
-          <table class="w-full text-sm text-left whitespace-nowrap">
+          <table class="w-full text-sm text-left border-collapse table-fixed">
             <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 sticky top-0 z-10 shadow-2xs">
               <tr>
-                ${renderSortTh("status", "상태")}
-                ${renderSortTh("urgency", "긴급도")}
-                ${renderSortTh("receipt_date", "접수일자")}
-                ${renderSortTh("customer_name", "고객명")}
-                ${renderSortTh("region_sido", "농장주소")}
-                ${renderSortTh("model_name", "모델명(기대번호)")}
-                ${renderSortTh("symptom_category", "증상분류")}
-                ${renderSortTh("symptom_detail", "접수시 증상")}
-                ${renderSortTh("repair_note", "현장조치")}
-                ${renderSortTh("replaced_parts", "교체부품")}
-                ${renderSortTh("special_note", "특이사항")}
-                ${renderSortTh("future_improvement", "추후 개선사항")}
+                ${DISPLAY_COLUMNS.map(renderResizableSortTh).join("")}
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-100">
+            <tbody class="divide-y divide-slate-100 align-top">
               ${filtered.map(r => {
-                const ug = r.urgency || "보통";
-                const baseAddr = `${r.region_sido || ""} ${r.region_sigun || ""} ${r.address_detail || ""}`.replace(/\s+/g, " ").trim();
-                const extraCnt = Array.isArray(r.extra_addresses) ? r.extra_addresses.filter(Boolean).length : 0;
+                const recJson = JSON.stringify(r).replace(/'/g, "&#39;");
                 return `
-                <tr onclick='openForm(${JSON.stringify(r).replace(/'/g, "&#39;")})' class="hover:bg-blue-50/70 cursor-pointer transition">
-                  <td class="p-3"><span class="px-2.5 py-1 rounded-full text-xs font-bold ${statusBadge(r.status)}">${r.status}</span></td>
-                  <td class="p-3"><span class="px-2 py-0.5 rounded text-xs font-bold ${urgencyBadge(ug)}">${ug}</span></td>
-                  <td class="p-3 text-slate-600">${r.receipt_date || "-"}</td>
-                  <td class="p-3 font-bold text-slate-900">${r.customer_name || "-"}</td>
-                  <td class="p-3 max-w-xs truncate text-slate-700" title="${baseAddr}">${baseAddr || "-"}${extraCnt > 0 ? ` <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">+${extraCnt}농장</span>` : ""}</td>
-                  <td class="p-3">${r.model_name || "-"} ${r.serial_number ? `<span class="text-xs text-slate-400">(${r.serial_number})</span>` : ""}</td>
-                  <td class="p-3">
-                    ${r.symptom_category ? r.symptom_category.split(",").map(s => `<span class="inline-block mr-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-xs font-semibold">${s.trim()}</span>`).join("") : "-"}
-                  </td>
-                  <td class="p-3 max-w-xs truncate text-slate-700" title="${(r.symptom_detail || "").replace(/"/g, "&quot;")}">${r.symptom_detail || "-"}</td>
-                  <td class="p-3 max-w-xs truncate text-slate-700" title="${(r.repair_note || "").replace(/"/g, "&quot;")}">${r.repair_note || "-"}</td>
-                  <td class="p-3 max-w-xs truncate text-slate-700" title="${(r.replaced_parts || "").replace(/"/g, "&quot;")}">${r.replaced_parts || "-"}</td>
-                  <td class="p-3 max-w-xs truncate text-slate-600" title="${(r.special_note || "").replace(/"/g, "&quot;")}">${r.special_note || "-"}</td>
-                  <td class="p-3 max-w-xs truncate text-slate-600" title="${(r.future_improvement || "").replace(/"/g, "&quot;")}">${r.future_improvement || "-"}</td>
+                <tr onclick='openForm(${recJson})' class="hover:bg-blue-50/70 cursor-pointer transition">
+                  ${DISPLAY_COLUMNS.map(col => {
+                    const w = getColWidth(col);
+                    return `<td data-col-key="${col.key}" style="width:${w}px;min-width:${w}px;max-width:${w}px;" class="p-3 border-r border-slate-100 last:border-r-0">${renderResizableCellContent(col, r)}</td>`;
+                  }).join("")}
                 </tr>`;
               }).join("")}
             </tbody>
           </table>
         </div>
 
-        <!-- 모바일 카드 뷰: 12개 추천 순서 표시 -->
+        <!-- 모바일 카드 뷰: 12개 추천 순서 + 전체 줄바꿈 표시 -->
         <div class="md:hidden space-y-3">
           ${filtered.map(r => {
             const ug = r.urgency || "보통";
@@ -1459,20 +1600,20 @@
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold ${statusBadge(r.status)}">${r.status}</span>
                   ${ug ? `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold ${urgencyBadge(ug)}">${ug}</span>` : ""}
-                  <span class="font-extrabold text-base text-slate-900">${r.customer_name || "농가명 미입력"}</span>
+                  <span class="font-extrabold text-base text-slate-900 break-words">${r.customer_name || "농가명 미입력"}</span>
                 </div>
                 <div class="text-right shrink-0">
                   <span class="text-[11px] font-semibold text-slate-500">접수 ${r.receipt_date || "-"}</span>
                 </div>
               </div>
 
-              <div class="flex items-center justify-between gap-2 bg-slate-50/90 border border-slate-200/70 px-2.5 py-1.5 rounded-xl">
-                <span class="flex-1 leading-snug text-xs text-slate-700">📍 ${baseAddr || "농장주소 미입력"}${extras.length > 0 ? ` <span class="text-[11px] text-amber-700 font-bold">(외 +${extras.length}개소)</span>` : ""}</span>
+              <div class="flex items-start justify-between gap-2 bg-slate-50/90 border border-slate-200/70 px-2.5 py-1.5 rounded-xl">
+                <span class="flex-1 leading-relaxed text-xs text-slate-700 break-words">📍 ${baseAddr || "농장주소 미입력"}${extras.length > 0 ? ` <span class="text-[11px] text-amber-700 font-bold">(외 +${extras.length}개소)</span>` : ""}</span>
                 ${baseAddr ? `<button type="button" onclick="event.stopPropagation(); copyText('${safeBaseAddr}')" class="shrink-0 bg-white active:bg-blue-100 text-blue-700 border border-blue-200 px-2.5 py-1 rounded-lg text-[11px] font-bold shadow-2xs">📋 복사</button>` : ""}
               </div>
 
               <div class="space-y-1.5">
-                <div class="text-xs sm:text-sm">🔧 <b class="text-slate-900">${r.model_name || "모델미입력"}</b> ${r.serial_number ? `<span class="text-xs text-slate-500">(${r.serial_number})</span>` : ""}</div>
+                <div class="text-xs sm:text-sm break-words leading-snug">🔧 <b class="text-slate-900">${r.model_name || "모델미입력"}</b> ${r.serial_number ? `<span class="text-xs text-slate-500">(${r.serial_number})</span>` : ""}</div>
                 ${r.symptom_category ? `
                   <div class="flex flex-wrap gap-1">
                     ${r.symptom_category.split(",").map(s => `<span class="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-100 text-indigo-700 text-[11px] font-bold"># ${s.trim()}</span>`).join("")}
@@ -1480,19 +1621,19 @@
                 ` : ""}
               </div>
 
-              <div class="text-slate-700 bg-slate-50 border border-slate-100 p-2.5 rounded-xl text-xs leading-relaxed">
+              <div class="text-slate-700 bg-slate-50 border border-slate-100 p-2.5 rounded-xl text-xs leading-relaxed break-words">
                 <span class="font-bold text-slate-500">접수시 증상:</span> ${r.symptom_detail || "내용 없음"}
               </div>
 
               ${(r.repair_note || r.replaced_parts) ? `
-                <div class="bg-emerald-50/60 border border-emerald-200/70 p-2.5 rounded-xl text-xs space-y-1 text-slate-800 leading-relaxed">
+                <div class="bg-emerald-50/60 border border-emerald-200/70 p-2.5 rounded-xl text-xs space-y-1 text-slate-800 leading-relaxed break-words">
                   ${r.repair_note ? `<div>🛠️ <b class="text-emerald-900">현장조치:</b> ${r.repair_note}</div>` : ""}
                   ${r.replaced_parts ? `<div>🔩 <b class="text-emerald-900">교체부품:</b> ${r.replaced_parts}</div>` : ""}
                 </div>
               ` : ""}
 
-              ${r.special_note ? `<div class="text-rose-900 bg-rose-50/60 border border-rose-200/70 p-2.5 rounded-xl text-xs leading-relaxed">📌 <b>특이사항:</b> ${r.special_note}</div>` : ""}
-              ${r.future_improvement ? `<div class="text-amber-900 bg-amber-50/70 border border-amber-200/70 p-2.5 rounded-xl text-xs leading-relaxed">💡 <b>추후 개선사항:</b> ${r.future_improvement}</div>` : ""}
+              ${r.special_note ? `<div class="text-rose-900 bg-rose-50/60 border border-rose-200/70 p-2.5 rounded-xl text-xs leading-relaxed break-words">📌 <b>특이사항:</b> ${r.special_note}</div>` : ""}
+              ${r.future_improvement ? `<div class="text-amber-900 bg-amber-50/70 border border-amber-200/70 p-2.5 rounded-xl text-xs leading-relaxed break-words">💡 <b>추후 개선사항:</b> ${r.future_improvement}</div>` : ""}
             </div>`;
           }).join("")}
         </div>
