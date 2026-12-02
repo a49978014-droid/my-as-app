@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>KOASIS 통합 관리 대장</title>
+  <title>KOASIS AS 접수 대장</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -33,25 +33,6 @@
       background: #64748b;
     }
   </style>
-  <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
-  <script>
-    window.OneSignalDeferred = window.OneSignalDeferred || [];
-    OneSignalDeferred.push(async function(OneSignal) {
-      await OneSignal.init({
-        appId: "7a654357-2ee0-41ed-a5c7-fe832d8c034b",
-      });
-
-      const updatePushState = () => {
-        if (typeof state !== "undefined") {
-          state.pushOptedIn = Boolean(OneSignal.User.PushSubscription.optedIn);
-          if (state.user && typeof render === "function") render();
-        }
-      };
-
-      updatePushState();
-      OneSignal.User.PushSubscription.addEventListener("change", updatePushState);
-    });
-  </script>
 </head>
 <body class="text-gray-800 antialiased">
   <div id="app"></div>
@@ -65,7 +46,6 @@
     const SAVED_CREDS_KEY = "as_app_saved_creds_v1";
     let realtimeChannel = null;
 
-    // 대한민국 17개 시/도별 시/군/구 목록
     const KOREA_REGIONS = {
       "서울": ["강남구","강동구","강북구","강서구","관악구","광진구","구로구","금천구","노원구","도봉구","동대문구","동작구","마포구","서대문구","서초구","성동구","성북구","송파구","양천구","영등포구","용산구","은평구","종로구","중구","중랑구"],
       "경기": ["수원시","성남시","고양시","용인시","부천시","안산시","안양시","남양주시","화성시","평택시","의정부시","시흥시","파주시","광명시","김포시","군포시","광주시","이천시","양주시","오산시","구리시","안성시","포천시","의왕시","하남시","여주시","양평군","동두천시","과천시","가평군","연천군"],
@@ -136,16 +116,12 @@
     }
 
     let state = {
-      activeTab: "as", // "as" (AS 접수 대장) | "order" (KOASIS 발주 대장)
       user: null,
       username: "",
-      roleLevel: "user", // "master" | "sub_master" | "user"
+      roleLevel: "user",
       isMaster: false,
-      allowedTabs: "all", // "all" | "order_only" | "as_only"
-      canEdit: true, // true (수정/등록 가능) | false (읽기 전용)
+      canEdit: true,
       teamMembers: [],
-      teamUsernames: [],
-      // AS 접수 대장 상태
       records: [],
       configs: [],
       search: "",
@@ -159,50 +135,24 @@
       dateTo: "",
       sortKey: "created_at",
       sortDir: "desc",
-      // KOASIS 발주 대장 상태
-      orderRecords: [],
-      orderConfigs: [],
-      orderSearch: "",
-      orderStatusFilters: [],
-      showCompletedOrder: false,
-      orderModelFilter: "전체",
-      orderOrdererFilter: "전체",
-      orderDestTypeFilter: "전체",
-      orderDateFilterKey: "receipt_date",
-      orderDateRangeMode: false,
-      orderDateSingle: "",
-      orderDateFrom: "",
-      orderDateTo: "",
-      orderSortKey: "created_at",
-      orderSortDir: "desc",
-      // 엑셀 다운로드 모달 상태
       exportDateKey: "receipt_date",
       exportDateFrom: "",
       exportDateTo: "",
-      // 백업 및 일괄 삭제 모달 상태
       batchModalOpen: false,
       batchDateKey: "receipt_date",
       batchDateFrom: "",
       batchDateTo: "",
       batchStatuses: [],
       batchConfirmText: "",
-      // 모바일 전화 선택 팝업 상태
       callSheetRecord: null,
-      // 모달 내 추가 상세주소 배열
       modalExtraAddresses: [],
-      // 공통 모달 상태
       modalOpen: false,
       configModalOpen: false,
       permModalOpen: false,
       pwModalOpen: false,
       exportModalOpen: false,
       editingRecord: null,
-      isCopiedOrder: false,
-      isSyncing: false,
-      pushOptedIn: false,
-      alertModalOpen: false,
-      orderAlertTime: "09:00",
-      orderAlertEnabled: true
+      isSyncing: false
     };
 
     const SYSTEM_KEYS = [
@@ -213,32 +163,12 @@
       "repair_note", "replaced_parts", "replacement_type", "dealer_name", "dealer_phone"
     ];
 
-    // 1번 요청 반영: 접수 경로 다음 -> 출장 예정일, 방문자 옆 -> 완료 일자
     const AS_MODAL_FIELD_ORDER = [
-      "receipt_date",      // 1. 접수일
-      "status",            // 2. 상태
-      "customer_name",     // 3. 농가명
-      "urgency",           // 4. 긴급도
-      "phone",             // 5. 농가 전화 1
-      "phone2",            // 6. 농가 전화 2
-      "dealer_name",       // 7. 대리점명
-      "dealer_phone",      // 8. 대리점 전화
-      "region_sido",       // 9. 지역(시/도)
-      "region_sigun",      // 10. 지역(시/군)
-      "address_detail",    // 11. 상세주소 (+ 상세주소 추가 2, 3, 4...)
-      "model_name",        // 12. 모델명
-      "serial_number",     // 13. 기대번호
-      "symptom_category",  // 14. 증상분류
-      "symptom_detail",    // 15. 접수시 증상
-      "phone_action",      // 16. 유선상 조치 사항
-      "special_note",      // 17. 특이사항
-      "receipt_channel",   // 18. 접수 경로
-      "visit_date",        // 19. 출장 예정일 (접수 경로 다음)
-      "visitor",           // 20. 방문자
-      "completed_date",    // 21. 완료 일자 (방문자 옆 + 아래 소요일 자동 계산)
-      "repair_note",       // 22. 현장 조치
-      "replaced_parts",    // 23. 교체 부품
-      "replacement_type"   // 24. 교체유형
+      "receipt_date", "status", "customer_name", "urgency", "phone", "phone2",
+      "dealer_name", "dealer_phone", "region_sido", "region_sigun", "address_detail",
+      "model_name", "serial_number", "symptom_category", "symptom_detail",
+      "phone_action", "special_note", "receipt_channel", "visit_date", "visitor",
+      "completed_date", "repair_note", "replaced_parts", "replacement_type"
     ];
 
     const AS_MODAL_LABEL_OVERRIDES = {
@@ -268,35 +198,9 @@
       replacement_type: "교체유형"
     };
 
-    const ORDER_SYSTEM_KEYS = [
-      "client_name", "shipment_status", "receipt_date", "due_date",
-      "model_name", "orderer", "pump_change", "option_add",
-      "serial_number", "dest_type", "dest_address", "dest_phone", "remarks"
-    ];
-
-    const ORDER_FORCE_SELECT_KEYS = [
-      "shipment_status", "model_name", "orderer", "pump_change", "option_add"
-    ];
-
-    const DEFAULT_ORDER_CONFIGS = [
-      { field_key: "client_name", field_label: "발주처", field_type: "text", options: [], is_system: true, sort_order: 1 },
-      { field_key: "shipment_status", field_label: "출고 현황", field_type: "select", options: ["제작중","출고대기","출고완료","발주취소"], is_system: true, sort_order: 2 },
-      { field_key: "receipt_date", field_label: "접수일", field_type: "date", options: [], is_system: true, sort_order: 3 },
-      { field_key: "due_date", field_label: "납기일", field_type: "date", options: [], is_system: true, sort_order: 4 },
-      { field_key: "model_name", field_label: "모델명", field_type: "select", options: ["양액기 표준형","양액기 고급형","복합환경제어기","관수제어기","기타모델"], is_system: true, sort_order: 5 },
-      { field_key: "orderer", field_label: "발주자", field_type: "select", options: [], is_system: true, sort_order: 6 },
-      { field_key: "pump_change", field_label: "펌프 변경", field_type: "select", options: ["변경없음","용량변경","사양변경","별도문의"], is_system: true, sort_order: 7 },
-      { field_key: "option_add", field_label: "옵션 추가", field_type: "select", options: ["없음","EC/pH센서","일사센서","외부접점","통신모듈","기타옵션"], is_system: true, sort_order: 8 },
-      { field_key: "serial_number", field_label: "기대번호", field_type: "text", options: [], is_system: true, sort_order: 9 },
-      { field_key: "dest_type", field_label: "출고지 유형", field_type: "select", options: ["농가직송","대리점","화물","방문수령","기타"], is_system: true, sort_order: 10 },
-      { field_key: "dest_address", field_label: "출고지 주소", field_type: "text", options: [], is_system: true, sort_order: 11 },
-      { field_key: "dest_phone", field_label: "출고지 전화번호", field_type: "text", options: [], is_system: true, sort_order: 12 },
-      { field_key: "remarks", field_label: "비고", field_type: "textarea", options: [], is_system: true, sort_order: 13 }
-    ];
-
-    const TEXTAREA_KEYS = ["symptom_detail", "phone_action", "special_note", "repair_note", "future_improvement", "remarks"];
-    const DATE_KEYS = ["receipt_date", "visit_date", "completed_date", "due_date", "created_at"];
-    const PHONE_KEYS = ["phone", "phone2", "dealer_phone", "dest_phone"];
+    const TEXTAREA_KEYS = ["symptom_detail", "phone_action", "special_note", "repair_note", "future_improvement"];
+    const DATE_KEYS = ["receipt_date", "visit_date", "completed_date", "created_at"];
+    const PHONE_KEYS = ["phone", "phone2", "dealer_phone"];
     const NUMBER_KEYS = ["repair_cost", "parts_cost", "vat_cost", "total_cost"];
     const URGENCY_RANK = {
       "매우긴급": 4, "최긴급": 4,
@@ -319,26 +223,6 @@
     function canModifyContent() {
       if (isAdminRole()) return true;
       return state.canEdit !== false;
-    }
-
-    function canAccessTab(tab) {
-      if (isAdminRole()) return true;
-      if (state.allowedTabs === "order_only") return tab === "order";
-      if (state.allowedTabs === "as_only") return tab === "as";
-      return true;
-    }
-
-    function enforceTabPermission() {
-      if (!canAccessTab(state.activeTab)) {
-        state.activeTab = state.allowedTabs === "order_only" ? "order" : "as";
-      }
-    }
-
-    // 일반 직원은 발주 대장에서 본인 이름과 발주자 이름이 동일한 내역만 조회 가능
-    function getVisibleOrderRecords() {
-      if (isAdminRole()) return state.orderRecords;
-      const myName = String(state.username || "").trim();
-      return state.orderRecords.filter(r => String(r.orderer || "").trim() === myName);
     }
 
     function formatKoreanPhone(val) {
@@ -399,122 +283,6 @@
       return `${diff}일`;
     }
 
-    function getOrderDueTheme(dueDate, shipmentStatus) {
-      const cleanStatus = normalizeStatus(shipmentStatus);
-      if (cleanStatus === "출고완료") {
-        return {
-          level: "done",
-          diff: null,
-          cardClass: "bg-slate-50/90 border border-slate-200 border-l-4 border-l-emerald-500",
-          rowClass: "bg-slate-50/50 hover:bg-emerald-50/40",
-          dueBoxClass: "bg-emerald-50/80 border-emerald-200 text-emerald-900",
-          badgeHtml: `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">✓ 출고완료</span>`
-        };
-      }
-      if (cleanStatus === "출고대기") {
-        return {
-          level: "ready",
-          diff: null,
-          cardClass: "bg-white border border-orange-200/80 border-l-4 border-l-orange-400",
-          rowClass: "hover:bg-orange-50/40",
-          dueBoxClass: "bg-orange-50/60 border-orange-200/80 text-orange-950",
-          badgeHtml: ""
-        };
-      }
-      if (cleanStatus === "발주취소") {
-        return {
-          level: "canceled",
-          diff: null,
-          cardClass: "bg-slate-100/80 border border-slate-200 border-l-4 border-l-slate-400 opacity-85",
-          rowClass: "bg-slate-50/60 hover:bg-slate-100/60 text-slate-500",
-          dueBoxClass: "bg-slate-100 border-slate-200 text-slate-600",
-          badgeHtml: ""
-        };
-      }
-      if (!dueDate) {
-        return {
-          level: "none",
-          diff: null,
-          cardClass: "bg-white border border-gray-200/90 border-l-4 border-l-sky-400",
-          rowClass: "hover:bg-sky-50/50",
-          dueBoxClass: "bg-slate-50 border-slate-200 text-slate-800",
-          badgeHtml: ""
-        };
-      }
-      const now = new Date();
-      const todayZero = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      const dueZero = new Date(String(dueDate).slice(0, 10) + "T00:00:00");
-      if (isNaN(dueZero.getTime())) {
-        return {
-          level: "none",
-          diff: null,
-          cardClass: "bg-white border border-gray-200/90 border-l-4 border-l-sky-400",
-          rowClass: "hover:bg-sky-50/50",
-          dueBoxClass: "bg-slate-50 border-slate-200 text-slate-800",
-          badgeHtml: ""
-        };
-      }
-      const diff = Math.round((dueZero - todayZero) / (1000 * 60 * 60 * 24));
-
-      if (diff < 0) {
-        return {
-          level: "overdue",
-          diff,
-          cardClass: "bg-red-50/95 border border-red-300 border-l-4 border-l-red-600 shadow-sm",
-          rowClass: "bg-red-50/85 hover:bg-red-100/80",
-          dueBoxClass: "bg-red-100/90 border-red-300 text-red-950",
-          badgeHtml: `<span class="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-red-600 text-white shadow-xs">🚨 D+${Math.abs(diff)} 지연</span>`
-        };
-      }
-      if (diff === 0) {
-        return {
-          level: "dday",
-          diff,
-          cardClass: "bg-orange-50/95 border border-orange-300 border-l-4 border-l-orange-500 shadow-sm",
-          rowClass: "bg-orange-50/85 hover:bg-orange-100/80",
-          dueBoxClass: "bg-orange-100/90 border-orange-300 text-orange-950",
-          badgeHtml: `<span class="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-orange-500 text-white shadow-xs">🔥 D-Day 오늘납기</span>`
-        };
-      }
-      if (diff === 1) {
-        return {
-          level: "d1",
-          diff,
-          cardClass: "bg-amber-50 border-2 border-amber-300 border-l-4 border-l-amber-500 shadow-sm",
-          rowClass: "bg-amber-50/90 hover:bg-amber-100/80",
-          dueBoxClass: "bg-amber-100/90 border-amber-300 text-amber-950",
-          badgeHtml: `<span class="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-500 text-white shadow-xs">⏰ D-1 내일납기</span>`
-        };
-      }
-      if (diff <= 3) {
-        return {
-          level: "soon",
-          diff,
-          cardClass: "bg-white border border-sky-200 border-l-4 border-l-sky-500",
-          rowClass: "hover:bg-sky-50/60",
-          dueBoxClass: "bg-sky-50/80 border-sky-200 text-sky-950",
-          badgeHtml: `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-700">D-${diff}</span>`
-        };
-      }
-      return {
-        level: "normal",
-        diff,
-        cardClass: "bg-white border border-gray-200/90 border-l-4 border-l-sky-400",
-        rowClass: "hover:bg-sky-50/50",
-        dueBoxClass: "bg-slate-50 border-slate-200 text-slate-800",
-        badgeHtml: `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">D-${diff}</span>`
-      };
-    }
-
-    function updateModalLeadTime() {
-      const form = document.getElementById("orderRecordForm");
-      const el = document.getElementById("modalLeadTimeDisplay");
-      if (!form || !el) return;
-      const rDate = form.receipt_date?.value || "";
-      const dDate = form.due_date?.value || "";
-      el.innerText = formatLeadDaysText(rDate, dDate);
-    }
-
     function updateAsModalElapsedDays() {
       const form = document.getElementById("asRecordForm");
       const el = document.getElementById("asModalElapsedDisplay");
@@ -563,7 +331,6 @@
       }
     }
 
-    // 추가 상세주소 (상세주소 2, 3, 4...) 동적 관리
     function syncExtraAddressesFromDom() {
       const inputs = document.querySelectorAll(".extra-addr-input");
       state.modalExtraAddresses = Array.from(inputs).map(inp => inp.value);
@@ -614,39 +381,6 @@
       copyText(`${sido} ${sigun} ${extra}`);
     }
 
-    function duplicateOrderRecord() {
-      if (!canModifyContent()) return showToast("⛔ 읽기 전용 계정은 등록할 수 없습니다.");
-      const form = document.getElementById("orderRecordForm");
-      if (!form) return;
-
-      const customFields = {};
-      state.orderConfigs.filter(c => !c.is_system).forEach(c => {
-        customFields[c.field_key] = form["custom_" + c.field_key]?.value || "";
-      });
-
-      const copied = {
-        client_name: form.client_name?.value || "",
-        shipment_status: "",
-        receipt_date: form.receipt_date?.value || new Date().toISOString().slice(0, 10),
-        due_date: form.due_date?.value || "",
-        model_name: form.model_name?.value || "",
-        orderer: form.orderer?.value || "",
-        pump_change: form.pump_change?.value || "",
-        option_add: document.getElementById("inpOptionAdd")?.value || "",
-        serial_number: "",
-        dest_type: form.dest_type?.value || "",
-        dest_address: form.dest_address?.value || "",
-        dest_phone: form.dest_phone?.value || "",
-        remarks: form.remarks?.value || "",
-        custom_fields: customFields
-      };
-
-      state.editingRecord = copied;
-      state.isCopiedOrder = true;
-      render();
-      showToast("📋 복사 완료 (출고 현황·기대번호 제외). 입력 후 저장하세요.");
-    }
-
     function showToast(msg) {
       const t = document.getElementById("toast");
       if (!t) return;
@@ -675,14 +409,7 @@
       }
     }
 
-    // 기본 주소 복사: 지역(시/도) + 지역(시/군) + 상세주소(1번)만 복사
     function copyModalAddress() {
-      if (state.activeTab === "order") {
-        const form = document.getElementById("orderRecordForm");
-        if (!form) return;
-        copyText(form.dest_address?.value || "");
-        return;
-      }
       const form = document.getElementById("asRecordForm");
       if (!form) return;
       const sido = form.region_sido?.value || "";
@@ -691,7 +418,6 @@
       copyText(`${sido} ${sigun} ${detail}`);
     }
 
-    // 모바일 전화 선택 팝업 열기
     function openCallSheet(record) {
       const options = [];
       if (record.phone) options.push({ label: "농가 전화 1", number: record.phone });
@@ -705,60 +431,7 @@
       render();
     }
 
-    function switchTab(tab) {
-      if (!canAccessTab(tab)) {
-        return showToast("⛔ 해당 대장 열람 권한이 없습니다.");
-      }
-      if (state.activeTab === tab) return;
-      state.activeTab = tab;
-      state.modalOpen = false;
-      state.configModalOpen = false;
-      state.exportModalOpen = false;
-      state.batchModalOpen = false;
-      state.callSheetRecord = null;
-      state.editingRecord = null;
-      state.isCopiedOrder = false;
-      render();
-    }
-
-    function toggleOrderDateRangeMode() {
-      state.orderDateRangeMode = !state.orderDateRangeMode;
-      if (state.orderDateRangeMode) {
-        if (state.orderDateSingle && !state.orderDateFrom) {
-          state.orderDateFrom = state.orderDateSingle;
-        }
-      } else {
-        if (state.orderDateFrom && !state.orderDateSingle) {
-          state.orderDateSingle = state.orderDateFrom;
-        }
-      }
-      render();
-    }
-
-    function clearOrderDateFilter() {
-      state.orderDateSingle = "";
-      state.orderDateFrom = "";
-      state.orderDateTo = "";
-      render();
-    }
-
     function hasAnyActiveFilter() {
-      if (state.activeTab === "order") {
-        const hasOrderDate = state.orderDateRangeMode
-          ? Boolean(state.orderDateFrom || state.orderDateTo)
-          : Boolean(state.orderDateSingle);
-        return Boolean(
-          state.orderSearch ||
-          state.orderStatusFilters.length > 0 ||
-          state.showCompletedOrder ||
-          state.orderModelFilter !== "전체" ||
-          state.orderOrdererFilter !== "전체" ||
-          state.orderDestTypeFilter !== "전체" ||
-          hasOrderDate ||
-          state.orderSortKey !== "created_at" ||
-          state.orderSortDir !== "desc"
-        );
-      }
       return Boolean(
         state.search ||
         state.statusFilters.length > 0 ||
@@ -774,11 +447,7 @@
     }
 
     function handleSearchInput(val) {
-      if (state.activeTab === "order") {
-        state.orderSearch = val;
-      } else {
-        state.search = val;
-      }
+      state.search = val;
       const resetBtn = document.getElementById("resetFilterBtn");
       if (resetBtn) {
         resetBtn.style.display = hasAnyActiveFilter() ? "inline-flex" : "none";
@@ -787,15 +456,6 @@
     }
 
     function toggleShowCompleted() {
-      if (state.activeTab === "order") {
-        state.showCompletedOrder = !state.showCompletedOrder;
-        if (!state.showCompletedOrder) {
-          state.orderStatusFilters = state.orderStatusFilters.filter(sf => normalizeStatus(sf) !== "출고완료");
-        }
-        render();
-        showToast(state.showCompletedOrder ? "👁️ 출고완료 항목이 함께 표시됩니다" : "🙈 출고완료 항목이 숨겨졌습니다");
-        return;
-      }
       state.showCompletedAs = !state.showCompletedAs;
       if (!state.showCompletedAs) {
         state.statusFilters = state.statusFilters.filter(sf => normalizeStatus(sf) !== "처리완료");
@@ -805,30 +465,6 @@
     }
 
     function toggleQuickStatusFilter(st) {
-      if (state.activeTab === "order") {
-        if (st === "전체") {
-          state.orderStatusFilters = [];
-        } else if (st === "긴급납기") {
-          const idx = state.orderStatusFilters.indexOf("긴급납기");
-          if (idx >= 0) state.orderStatusFilters.splice(idx, 1);
-          else state.orderStatusFilters.push("긴급납기");
-        } else {
-          const opts = getOrderCfg("shipment_status")?.options || [];
-          const matched = opts.find(o => normalizeStatus(o) === normalizeStatus(st)) || st;
-          const isDoneBtn = normalizeStatus(matched) === "출고완료";
-          const idx = state.orderStatusFilters.findIndex(item => normalizeStatus(item) === normalizeStatus(matched));
-          if (idx >= 0) {
-            state.orderStatusFilters.splice(idx, 1);
-            if (isDoneBtn) state.showCompletedOrder = false;
-          } else {
-            state.orderStatusFilters.push(matched);
-            if (isDoneBtn) state.showCompletedOrder = true;
-          }
-        }
-        render();
-        return;
-      }
-
       if (st === "전체") {
         state.statusFilters = [];
       } else {
@@ -848,46 +484,18 @@
     }
 
     function setSingleStatusDropdown(val) {
-      if (state.activeTab === "order") {
-        if (val === "전체") {
-          state.orderStatusFilters = [];
-        } else {
-          state.orderStatusFilters = [val];
-          if (normalizeStatus(val) === "출고완료") {
-            state.showCompletedOrder = true;
-          }
-        }
+      if (val === "전체") {
+        state.statusFilters = [];
       } else {
-        if (val === "전체") {
-          state.statusFilters = [];
-        } else {
-          state.statusFilters = [val];
-          if (normalizeStatus(val) === "처리완료") {
-            state.showCompletedAs = true;
-          }
+        state.statusFilters = [val];
+        if (normalizeStatus(val) === "처리완료") {
+          state.showCompletedAs = true;
         }
       }
       render();
     }
 
     function resetFilters() {
-      if (state.activeTab === "order") {
-        state.orderSearch = "";
-        state.orderStatusFilters = [];
-        state.showCompletedOrder = false;
-        state.orderModelFilter = "전체";
-        state.orderOrdererFilter = "전체";
-        state.orderDestTypeFilter = "전체";
-        state.orderDateFilterKey = "receipt_date";
-        state.orderDateRangeMode = false;
-        state.orderDateSingle = "";
-        state.orderDateFrom = "";
-        state.orderDateTo = "";
-        state.orderSortKey = "created_at";
-        state.orderSortDir = "desc";
-        render();
-        return;
-      }
       state.search = "";
       state.statusFilters = [];
       state.showCompletedAs = false;
@@ -903,16 +511,6 @@
     }
 
     function toggleSort(key) {
-      if (state.activeTab === "order") {
-        if (state.orderSortKey === key) {
-          state.orderSortDir = state.orderSortDir === "asc" ? "desc" : "asc";
-        } else {
-          state.orderSortKey = key;
-          state.orderSortDir = (DATE_KEYS.includes(key) || key === "lead_days") ? "desc" : "asc";
-        }
-        renderRecordsArea();
-        return;
-      }
       if (state.sortKey === key) {
         state.sortDir = state.sortDir === "asc" ? "desc" : "asc";
       } else {
@@ -924,13 +522,8 @@
 
     function setMobileSort(val) {
       const [key, dir] = val.split(":");
-      if (state.activeTab === "order") {
-        state.orderSortKey = key;
-        state.orderSortDir = dir;
-      } else {
-        state.sortKey = key;
-        state.sortDir = dir;
-      }
+      state.sortKey = key;
+      state.sortDir = dir;
       renderRecordsArea();
     }
 
@@ -939,39 +532,23 @@
         sb.removeChannel(realtimeChannel);
       }
       realtimeChannel = sb
-        .channel("koasis_realtime_sync")
+        .channel("koasis_as_realtime_sync")
         .on("postgres_changes", { event: "*", schema: "public", table: "as_records" }, async () => {
           await loadAllData(true);
-          if (!canAccessTab("as")) return;
           if (state.modalOpen || state.configModalOpen || state.exportModalOpen || state.batchModalOpen || state.pwModalOpen || state.permModalOpen) {
             renderRecordsArea();
-          } else if (state.activeTab === "as") {
+          } else {
             render();
           }
           showToast("🔔 AS 접수 대장 변경사항이 실시간 반영되었습니다");
         })
-        .on("postgres_changes", { event: "*", schema: "public", table: "order_records" }, async () => {
-          await loadAllData(true);
-          if (!canAccessTab("order")) return;
-          if (state.modalOpen || state.configModalOpen || state.exportModalOpen || state.batchModalOpen || state.pwModalOpen || state.permModalOpen) {
-            renderRecordsArea();
-          } else if (state.activeTab === "order") {
-            render();
-          }
-          showToast("🔔 KOASIS 발주 대장 변경사항이 실시간 반영되었습니다");
-        })
         .on("postgres_changes", { event: "*", schema: "public", table: "team_profiles" }, async () => {
           await loadAllData(true);
-          enforceTabPermission();
           if (!state.permModalOpen) render();
         })
         .on("postgres_changes", { event: "*", schema: "public", table: "field_configs" }, async () => {
           await loadAllData(true);
-          if (!state.modalOpen && !state.configModalOpen && state.activeTab === "as") render();
-        })
-        .on("postgres_changes", { event: "*", schema: "public", table: "order_field_configs" }, async () => {
-          await loadAllData(true);
-          if (!state.modalOpen && !state.configModalOpen && state.activeTab === "order") render();
+          if (!state.modalOpen && !state.configModalOpen) render();
         })
         .subscribe();
     }
@@ -979,7 +556,6 @@
     document.addEventListener("visibilitychange", async () => {
       if (document.visibilityState === "visible" && state.user) {
         await loadAllData(true);
-        enforceTabPermission();
         if (state.modalOpen || state.configModalOpen || state.exportModalOpen || state.batchModalOpen || state.pwModalOpen || state.permModalOpen) {
           renderRecordsArea();
         } else {
@@ -994,150 +570,11 @@
       const btn = document.getElementById("refreshBtn");
       if (btn) btn.innerText = "⏳ 동기화중...";
       await loadAllData(true);
-      enforceTabPermission();
       state.isSyncing = false;
       render();
       showToast("🔄 최신 내역으로 새로고침 완료");
     }
-async function requestPushPermission() {
-      if (!window.OneSignalDeferred) {
-        return showToast("알림 모듈을 불러오는 중입니다. 잠시 후 다시 눌러주세요.");
-      }
-      window.OneSignalDeferred.push(async function(OneSignal) {
-        try {
-          await OneSignal.Notifications.requestPermission();
-          if (state.username) {
-            await OneSignal.login(state.username);
-            await OneSignal.User.addTags({
-              username: state.username,
-              role_level: state.roleLevel || "user"
-            });
-          }
-          state.pushOptedIn = Boolean(OneSignal.User.PushSubscription.optedIn);
-          render();
-          if (state.pushOptedIn) {
-            showToast("🔔 푸시 알림이 활성화되었습니다!");
-          } else {
-            showToast("⚠️ 브라우저 설정에서 알림 권한을 허용해 주세요.");
-          }
-        } catch (err) {
-          console.error(err);
-          showToast("알림 설정 오류: " + (err.message || "권한 차단됨"));
-        }
-      });
-  async function saveOrderAlertSettings(e) {
-      e.preventDefault();
-      if (!isAdminRole()) return alert("⛔ 마스터 또는 서브 마스터만 변경할 수 있습니다.");
-      const newTime = document.getElementById("inpOrderAlertTime")?.value || "09:00";
-      const newEnabled = document.getElementById("inpOrderAlertEnabled")?.checked ?? true;
 
-      const { error } = await sb.from("app_settings").upsert({
-        setting_key: "order_due_alert",
-        alert_time: newTime,
-        alert_enabled: newEnabled,
-        updated_by: state.username,
-        updated_at: new Date().toISOString()
-      });
-
-      if (error) return alert("알림 설정 저장 실패: " + error.message);
-
-      state.orderAlertTime = newTime;
-      state.orderAlertEnabled = newEnabled;
-      state.alertModalOpen = false;
-      render();
-      showToast(newEnabled ? `⏰ 발주 알림 시간이 매일 ${newTime}으로 저장되었습니다.` : "🔕 발주 정기 알림이 꺼졌습니다.");
-    }
-
-    function renderAlertSettingModal() {
-      return `
-        <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <form onsubmit="saveOrderAlertSettings(event)" class="bg-white rounded-3xl p-5 w-full max-w-sm space-y-4 text-sm shadow-2xl">
-            <div class="flex justify-between items-center border-b border-slate-200 pb-2.5">
-              <div>
-                <h2 class="font-extrabold text-lg text-slate-900">⏰ 발주 대장 정기 알림 설정</h2>
-                <p class="text-xs text-slate-500 mt-0.5">마스터 · 서브 마스터 전용 설정</p>
-              </div>
-              <button type="button" onclick="state.alertModalOpen=false;render()" class="text-2xl text-slate-400 hover:text-slate-700">&times;</button>
-            </div>
-
-            <label class="flex items-center justify-between p-3.5 rounded-2xl border border-slate-200 bg-slate-50 cursor-pointer">
-              <div>
-                <div class="font-bold text-slate-900">납기 임박 정기 알림 사용</div>
-                <div class="text-xs text-slate-500 mt-0.5">D-1(내일), 오늘 납기, 지연 건 자동 알림</div>
-              </div>
-              <input id="inpOrderAlertEnabled" type="checkbox" ${state.orderAlertEnabled ? "checked" : ""} class="w-5 h-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
-            </label>
-
-            <div class="bg-indigo-50/70 border border-indigo-200 p-3.5 rounded-2xl space-y-1.5">
-              <label class="block font-bold text-indigo-950">매일 알림 울리는 시간 (한국 시간)</label>
-              <input id="inpOrderAlertTime" type="time" step="600" value="${state.orderAlertTime}" class="w-full border border-indigo-300 rounded-xl px-3 py-2.5 bg-white text-base font-extrabold text-indigo-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" required />
-              <p class="text-[11px] text-indigo-700">※ 10분 단위(예: 08:30, 09:00, 14:00)로 설정하는 것을 권장합니다.</p>
-            </div>
-
-            <div class="flex justify-end gap-2 pt-1">
-              <button type="button" onclick="state.alertModalOpen=false;render()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl font-bold text-slate-700">취소</button>
-              <button type="submit" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-extrabold shadow-xs">저장하기</button>
-            </div>
-          </form>
-        </div>`;
-    }
-    }
-    async function saveOrderAlertSettings(e) {
-  e.preventDefault();
-  if (!isAdminRole()) return alert("⛔ 마스터 또는 서브 마스터만 변경할 수 있습니다.");
-  const newTime = document.getElementById("inpOrderAlertTime")?.value || "09:00";
-  const newEnabled = document.getElementById("inpOrderAlertEnabled")?.checked ?? true;
-
-  const { error } = await sb.from("app_settings").upsert({
-    setting_key: "order_due_alert",
-    alert_time: newTime,
-    alert_enabled: newEnabled,
-    updated_by: state.username,
-    updated_at: new Date().toISOString()
-  });
-
-  if (error) return alert("알림 설정 저장 실패: " + error.message);
-
-  state.orderAlertTime = newTime;
-  state.orderAlertEnabled = newEnabled;
-  state.alertModalOpen = false;
-  render();
-  showToast(newEnabled ? `⏰ 발주 알림 시간이 매일 ${newTime}으로 저장되었습니다.` : "🔕 발주 정기 알림이 꺼졌습니다.");
-}
-
-function renderAlertSettingModal() {
-  return `
-    <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-      <form onsubmit="saveOrderAlertSettings(event)" class="bg-white rounded-3xl p-5 w-full max-w-sm space-y-4 text-sm shadow-2xl">
-        <div class="flex justify-between items-center border-b border-slate-200 pb-2.5">
-          <div>
-            <h2 class="font-extrabold text-lg text-slate-900">⏰ 발주 대장 정기 알림 설정</h2>
-            <p class="text-xs text-slate-500 mt-0.5">마스터 · 서브 마스터 전용 설정</p>
-          </div>
-          <button type="button" onclick="state.alertModalOpen=false;render()" class="text-2xl text-slate-400 hover:text-slate-700">&times;</button>
-        </div>
-
-        <label class="flex items-center justify-between p-3.5 rounded-2xl border border-slate-200 bg-slate-50 cursor-pointer">
-          <div>
-            <div class="font-bold text-slate-900">납기 임박 정기 알림 사용</div>
-            <div class="text-xs text-slate-500 mt-0.5">D-1(내일), 오늘 납기, 지연 건 자동 알림</div>
-          </div>
-          <input id="inpOrderAlertEnabled" type="checkbox" ${state.orderAlertEnabled ? "checked" : ""} class="w-5 h-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
-        </label>
-
-        <div class="bg-indigo-50/70 border border-indigo-200 p-3.5 rounded-2xl space-y-1.5">
-          <label class="block font-bold text-indigo-950">매일 알림 울리는 시간 (한국 시간)</label>
-          <input id="inpOrderAlertTime" type="time" step="600" value="${state.orderAlertTime}" class="w-full border border-indigo-300 rounded-xl px-3 py-2.5 bg-white text-base font-extrabold text-indigo-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" required />
-          <p class="text-[11px] text-indigo-700">※ 10분 단위(예: 08:30, 09:00, 14:00)로 설정하는 것을 권장합니다.</p>
-        </div>
-
-        <div class="flex justify-end gap-2 pt-1">
-          <button type="button" onclick="state.alertModalOpen=false;render()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl font-bold text-slate-700">취소</button>
-          <button type="submit" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-extrabold shadow-xs">저장하기</button>
-        </div>
-      </form>
-    </div>`;
-}
     async function init() {
       const { data: { session } } = await sb.auth.getSession();
       if (session) {
@@ -1146,9 +583,7 @@ function renderAlertSettingModal() {
         state.username = prof ? prof.username : session.user.email.split("@")[0];
         state.roleLevel = resolveRoleLevel(prof);
         state.isMaster = state.roleLevel === "master";
-        state.allowedTabs = prof?.allowed_tabs || "all";
         state.canEdit = prof ? (prof.can_edit !== false) : true;
-        enforceTabPermission();
         await loadAllData();
         setupRealtimeSync();
       }
@@ -1156,70 +591,27 @@ function renderAlertSettingModal() {
     }
 
     async function loadAllData(silent = false) {
-      const [recRes, cfgRes, ordRes, ordCfgRes, teamRes] = await Promise.all([
+      const [recRes, cfgRes, teamRes] = await Promise.all([
         sb.from("as_records").select("*").order("created_at", { ascending: false }),
         sb.from("field_configs").select("*").order("sort_order", { ascending: true }),
-        sb.from("order_records").select("*").order("created_at", { ascending: false }),
-        sb.from("order_field_configs").select("*").order("sort_order", { ascending: true }),
         sb.from("team_profiles").select("*").order("username", { ascending: true })
       ]);
       if (recRes.data) state.records = recRes.data;
       if (cfgRes.data) state.configs = cfgRes.data;
-      if (ordRes.data) state.orderRecords = ordRes.data;
       if (teamRes.data) {
         state.teamMembers = teamRes.data;
-        state.teamUsernames = teamRes.data.map(t => t.username).filter(Boolean);
         if (state.user) {
           const me = teamRes.data.find(t => t.user_id === state.user.id || t.username === state.username);
           if (me) {
             state.roleLevel = resolveRoleLevel(me);
             state.isMaster = state.roleLevel === "master";
-            state.allowedTabs = me.allowed_tabs || "all";
             state.canEdit = me.can_edit !== false;
           }
         }
       }
-
-      const buildDefaultConfigsWithTeam = () => DEFAULT_ORDER_CONFIGS.map(c => {
-        if (c.field_key === "orderer" && state.teamUsernames.length > 0) {
-          return { ...c, options: [...state.teamUsernames] };
-        }
-        return { ...c };
-      });
-
-      if (ordCfgRes.data && ordCfgRes.data.length > 0) {
-        let cfgs = ordCfgRes.data;
-        for (const c of cfgs) {
-          if (ORDER_FORCE_SELECT_KEYS.includes(c.field_key) && c.field_type !== "select") {
-            const defCfg = buildDefaultConfigsWithTeam().find(d => d.field_key === c.field_key);
-            const nextOpts = (c.options && c.options.length > 0) ? c.options : (defCfg?.options || []);
-            c.field_type = "select";
-            c.options = nextOpts;
-            if (c.id) {
-              await sb.from("order_field_configs").update({ field_type: "select", options: nextOpts }).eq("id", c.id);
-            }
-          }
-        }
-        state.orderConfigs = cfgs;
-      } else if (!ordCfgRes.error && ordCfgRes.data && ordCfgRes.data.length === 0) {
-        const initRows = buildDefaultConfigsWithTeam();
-        const { data: inserted } = await sb.from("order_field_configs").insert(initRows).select("*").order("sort_order", { ascending: true });
-        state.orderConfigs = inserted && inserted.length > 0 ? inserted : initRows;
-      } else {
-        state.orderConfigs = buildDefaultConfigsWithTeam();
-      }
-      const { data: alertCfg } = await sb
-        .from("app_settings")
-        .select("*")
-        .eq("setting_key", "order_due_alert")
-        .maybeSingle();
-      if (alertCfg) {
-        state.orderAlertTime = alertCfg.alert_time || "09:00";
-        state.orderAlertEnabled = alertCfg.alert_enabled !== false;
-      }
     }
 
-    async function updateMemberRoleAndPermission(targetUsername, newAllowedTabs, newRoleLevel, newCanEdit = null) {
+    async function updateMemberRoleAndPermission(targetUsername, newRoleLevel, newCanEdit = null) {
       if (!isAdminRole()) return alert("마스터 또는 서브 마스터 권한이 있는 계정만 변경할 수 있습니다.");
 
       const targetMember = state.teamMembers.find(m => m.username === targetUsername);
@@ -1227,7 +619,6 @@ function renderAlertSettingModal() {
 
       const targetCurRole = resolveRoleLevel(targetMember);
 
-      // 서브 마스터는 마스터 계정의 권한을 수정할 수 없으며, 마스터 등급을 부여할 수 없음
       if (state.roleLevel === "sub_master") {
         if (targetCurRole === "master") {
           alert("⛔ 서브 마스터는 마스터 계정의 권한을 수정할 수 없습니다.");
@@ -1252,14 +643,12 @@ function renderAlertSettingModal() {
 
       const isNowMaster = newRoleLevel === "master";
       const isNowAdmin = newRoleLevel === "master" || newRoleLevel === "sub_master";
-      const finalTabs = isNowAdmin ? "all" : newAllowedTabs;
       const curCanEdit = targetMember.can_edit !== false;
       const finalCanEdit = isNowAdmin ? true : (newCanEdit !== null ? newCanEdit : curCanEdit);
 
       const { error } = await sb
         .from("team_profiles")
         .update({
-          allowed_tabs: finalTabs,
           is_master: isNowMaster,
           role_level: newRoleLevel,
           can_edit: finalCanEdit
@@ -1267,11 +656,10 @@ function renderAlertSettingModal() {
         .eq("username", targetUsername);
 
       if (error) {
-        return alert("권한 변경 실패 (Supabase SQL 1단계 실행 여부 및 UPDATE 정책 확인): " + error.message);
+        return alert("권한 변경 실패: " + error.message);
       }
 
       await loadAllData(true);
-      enforceTabPermission();
       if (!isAdminRole()) {
         state.permModalOpen = false;
       }
@@ -1313,9 +701,7 @@ function renderAlertSettingModal() {
       state.username = nameInput;
       state.roleLevel = resolveRoleLevel(prof);
       state.isMaster = state.roleLevel === "master";
-      state.allowedTabs = prof.allowed_tabs || "all";
       state.canEdit = prof.can_edit !== false;
-      enforceTabPermission();
       await loadAllData();
       setupRealtimeSync();
       render();
@@ -1331,7 +717,6 @@ function renderAlertSettingModal() {
       state.username = "";
       state.roleLevel = "user";
       state.isMaster = false;
-      state.allowedTabs = "all";
       state.canEdit = true;
       state.permModalOpen = false;
       state.batchModalOpen = false;
@@ -1363,27 +748,15 @@ function renderAlertSettingModal() {
         return showToast("⛔ 읽기 전용 계정은 새 내역을 등록할 수 없습니다.");
       }
       state.editingRecord = record;
-      state.isCopiedOrder = false;
       state.modalExtraAddresses = Array.isArray(record?.extra_addresses) ? [...record.extra_addresses] : [];
       state.modalOpen = true;
       render();
     }
 
     function openExportModal() {
-      if (state.activeTab === "order") {
-        state.exportDateKey = state.orderDateFilterKey || "receipt_date";
-        if (state.orderDateRangeMode) {
-          state.exportDateFrom = state.orderDateFrom || "";
-          state.exportDateTo = state.orderDateTo || "";
-        } else {
-          state.exportDateFrom = state.orderDateSingle || "";
-          state.exportDateTo = state.orderDateSingle || "";
-        }
-      } else {
-        state.exportDateKey = state.dateFilterKey || "receipt_date";
-        state.exportDateFrom = state.dateFrom || "";
-        state.exportDateTo = state.dateTo || "";
-      }
+      state.exportDateKey = state.dateFilterKey || "receipt_date";
+      state.exportDateFrom = state.dateFrom || "";
+      state.exportDateTo = state.dateTo || "";
       state.exportModalOpen = true;
       render();
     }
@@ -1434,9 +807,7 @@ function renderAlertSettingModal() {
     }
 
     function getBatchTargetRecords() {
-      const isOrder = state.activeTab === "order";
-      const source = isOrder ? getVisibleOrderRecords() : state.records;
-      return source.filter(r => {
+      return state.records.filter(r => {
         if (state.batchDateFrom || state.batchDateTo) {
           const dVal = getLocalDateStr(r, state.batchDateKey);
           if (!dVal) return false;
@@ -1444,71 +815,45 @@ function renderAlertSettingModal() {
           if (state.batchDateTo && dVal > state.batchDateTo) return false;
         }
         if (state.batchStatuses.length > 0) {
-          const st = isOrder ? r.shipment_status : r.status;
-          const matched = state.batchStatuses.some(bs => normalizeStatus(bs) === normalizeStatus(st));
+          const matched = state.batchStatuses.some(bs => normalizeStatus(bs) === normalizeStatus(r.status));
           if (!matched) return false;
         }
         return true;
       });
     }
 
-    function buildExcelAndDownload(rows, isOrder, filePrefix, suffix, format = "xlsx") {
-      let headers = [];
-      let dataRows = [];
+    function buildExcelAndDownload(rows, filePrefix, suffix, format = "xlsx") {
+      const sysCols = SYSTEM_KEYS.map(k => getCfg(k)).filter(Boolean);
+      const customCols = state.configs.filter(c => !c.is_system);
 
-      if (isOrder) {
-        const sysCols = ORDER_SYSTEM_KEYS.map(k => getOrderCfg(k)).filter(Boolean);
-        const customCols = state.orderConfigs.filter(c => !c.is_system);
+      const headers = [
+        ...sysCols.map(c => c.field_label),
+        "추가 상세주소(2,3...)",
+        "소요일",
+        ...customCols.map(c => c.field_label),
+        "출장비구분", "출장비", "부품비", "부가세", "최종합계", "추후 개선 사항", "작성일", "최초작성자", "최종수정자"
+      ];
 
-        headers = [
-          ...sysCols.map(c => c.field_label),
-          "소요 예정일",
-          ...customCols.map(c => c.field_label),
-          "생성일시", "생성자", "최종 편집 일시", "최종 편집자"
-        ];
-
-        dataRows = rows.map(r => [
+      const dataRows = rows.map(r => {
+        const pt = r.payment_type || "";
+        const vat = getVatAmount(pt, r.repair_cost, r.parts_cost);
+        const extras = Array.isArray(r.extra_addresses) ? r.extra_addresses.filter(Boolean).join(" / ") : "";
+        return [
           ...sysCols.map(c => r[c.field_key] ?? ""),
-          formatLeadDaysText(r.receipt_date, r.due_date),
+          extras,
+          formatLeadDaysText(r.receipt_date, r.completed_date),
           ...customCols.map(c => (r.custom_fields && r.custom_fields[c.field_key]) || ""),
+          pt,
+          r.repair_cost || 0,
+          r.parts_cost || 0,
+          vat,
+          r.total_cost || 0,
+          r.future_improvement || "",
           formatDateTime(r.created_at),
           r.created_by || "",
-          r.updated_at && r.updated_by ? formatDateTime(r.updated_at) : "",
           r.updated_by || ""
-        ]);
-      } else {
-        const sysCols = SYSTEM_KEYS.map(k => getCfg(k)).filter(Boolean);
-        const customCols = state.configs.filter(c => !c.is_system);
-
-        headers = [
-          ...sysCols.map(c => c.field_label),
-          "추가 상세주소(2,3...)",
-          "소요일",
-          ...customCols.map(c => c.field_label),
-          "출장비구분", "출장비", "부품비", "부가세", "최종합계", "추후 개선 사항", "작성일", "최초작성자", "최종수정자"
         ];
-
-        dataRows = rows.map(r => {
-          const pt = r.payment_type || "";
-          const vat = getVatAmount(pt, r.repair_cost, r.parts_cost);
-          const extras = Array.isArray(r.extra_addresses) ? r.extra_addresses.filter(Boolean).join(" / ") : "";
-          return [
-            ...sysCols.map(c => r[c.field_key] ?? ""),
-            extras,
-            formatLeadDaysText(r.receipt_date, r.completed_date),
-            ...customCols.map(c => (r.custom_fields && r.custom_fields[c.field_key]) || ""),
-            pt,
-            r.repair_cost || 0,
-            r.parts_cost || 0,
-            vat,
-            r.total_cost || 0,
-            r.future_improvement || "",
-            formatDateTime(r.created_at),
-            r.created_by || "",
-            r.updated_by || ""
-          ];
-        });
-      }
+      });
 
       if (format === "xls" || format === "xlsx") {
         const ws = XLSX.utils.aoa_to_sheet([headers, ...dataRows]);
@@ -1535,22 +880,20 @@ function renderAlertSettingModal() {
 
     function executeBatchBackup(format = "xlsx") {
       if (!isAdminRole()) return;
-      const isOrder = state.activeTab === "order";
       const rows = getBatchTargetRecords();
       if (rows.length === 0) return alert("선택한 조건에 해당하는 데이터가 없습니다.");
 
-      const prefix = isOrder ? "KOASIS발주대장_백업" : "AS접수대장_백업";
+      const prefix = "AS접수대장_백업";
       const suffix = (state.batchDateFrom || state.batchDateTo)
         ? `_${state.batchDateFrom || "처음"}~${state.batchDateTo || "현재"}`
         : `_${new Date().toISOString().slice(0, 10)}`;
 
-      buildExcelAndDownload(rows, isOrder, prefix, suffix, format);
+      buildExcelAndDownload(rows, prefix, suffix, format);
       showToast(`💾 ${rows.length}건 백업 파일 다운로드 완료`);
     }
 
     async function executeBatchDelete() {
       if (!isAdminRole()) return alert("마스터 또는 서브 마스터만 일괄 삭제할 수 있습니다.");
-      const isOrder = state.activeTab === "order";
       const rows = getBatchTargetRecords();
       if (rows.length === 0) return alert("선택한 조건에 해당하는 삭제 대상이 없습니다.");
 
@@ -1558,17 +901,14 @@ function renderAlertSettingModal() {
         return alert("일괄 삭제를 실행하려면 하단 확인 입력칸에 정확히 '삭제' 두 글자를 입력하세요.");
       }
 
-      const tableLabel = isOrder ? "KOASIS 발주 대장" : "AS 접수 대장";
-      if (!confirm(`⚠️ 정말 [${tableLabel}]에서 선택한 조건의 ${rows.length}건을 영구 삭제하시겠습니까?\n삭제 후에는 복구할 수 없습니다.`)) {
+      if (!confirm(`⚠️ 정말 [AS 접수 대장]에서 선택한 조건의 ${rows.length}건을 영구 삭제하시겠습니까?\n삭제 후에는 복구할 수 없습니다.`)) {
         return;
       }
 
-      const table = isOrder ? "order_records" : "as_records";
       const ids = rows.map(r => r.id).filter(Boolean);
-
       for (let i = 0; i < ids.length; i += 100) {
         const chunk = ids.slice(i, i + 100);
-        const { error } = await sb.from(table).delete().in("id", chunk);
+        const { error } = await sb.from("as_records").delete().in("id", chunk);
         if (error) return alert("일괄 삭제 중 오류 발생: " + error.message);
       }
 
@@ -1676,71 +1016,14 @@ function renderAlertSettingModal() {
       showToast("✅ 저장되었습니다");
     }
 
-    async function saveOrderRecord(e) {
-      e.preventDefault();
-      if (!canModifyContent()) {
-        return alert("⛔ 읽기 전용 계정은 내용을 등록하거나 수정할 수 없습니다.");
-      }
-      const f = e.target;
-
-      const clientName = f.client_name?.value.trim() || "";
-      const receiptDate = f.receipt_date?.value || null;
-      const modelName = f.model_name?.value.trim() || "";
-
-      const customFields = {};
-      state.orderConfigs.filter(c => !c.is_system).forEach(c => {
-        customFields[c.field_key] = f["custom_" + c.field_key]?.value || "";
-      });
-
-      const defaultFirstStatus = (getOrderCfg("shipment_status")?.options || [])[0] || "제작중";
-
-      const payload = {
-        client_name: clientName,
-        shipment_status: f.shipment_status?.value || defaultFirstStatus,
-        receipt_date: receiptDate,
-        due_date: f.due_date?.value || null,
-        model_name: modelName,
-        orderer: f.orderer?.value.trim() || "",
-        pump_change: f.pump_change?.value || "",
-        option_add: (document.getElementById("inpOptionAdd")?.value || f.option_add?.value || "").trim(),
-        serial_number: f.serial_number?.value.trim() || "",
-        dest_type: f.dest_type?.value || "",
-        dest_address: f.dest_address?.value.trim() || "",
-        dest_phone: formatKoreanPhone(f.dest_phone?.value.trim() || ""),
-        remarks: f.remarks?.value.trim() || "",
-        custom_fields: customFields,
-        updated_by: state.username,
-        updated_at: new Date().toISOString()
-      };
-
-      if (state.editingRecord && state.editingRecord.id) {
-        const { error } = await sb.from("order_records").update(payload).eq("id", state.editingRecord.id);
-        if (error) return alert("수정 오류: " + error.message);
-      } else {
-        payload.created_by = state.username;
-        const { error } = await sb.from("order_records").insert([payload]);
-        if (error) return alert("등록 오류: " + error.message);
-      }
-
-      state.modalOpen = false;
-      state.editingRecord = null;
-      state.isCopiedOrder = false;
-      await loadAllData();
-      render();
-      showToast("✅ 발주 내역이 저장되었습니다");
-    }
-
     async function deleteRecord(id) {
       if (!canModifyContent()) {
         return alert("⛔ 읽기 전용 계정은 삭제할 수 없습니다.");
       }
-      const table = state.activeTab === "order" ? "order_records" : "as_records";
-      const label = state.activeTab === "order" ? "발주 내역" : "AS 내역";
-      if (!confirm(`정말 이 ${label}을 삭제할까요?`)) return;
-      await sb.from(table).delete().eq("id", id);
+      if (!confirm("정말 이 AS 내역을 삭제할까요?")) return;
+      await sb.from("as_records").delete().eq("id", id);
       state.modalOpen = false;
       state.editingRecord = null;
-      state.isCopiedOrder = false;
       await loadAllData();
       render();
       showToast("🗑️ 삭제되었습니다");
@@ -1754,14 +1037,10 @@ function renderAlertSettingModal() {
       const optsRaw = document.getElementById("newFieldOpts").value.trim();
       if (!label) return alert("항목 이름을 입력하세요.");
 
-      const isOrder = state.activeTab === "order";
-      const cfgTable = isOrder ? "order_field_configs" : "field_configs";
-      const cfgList = isOrder ? state.orderConfigs : state.configs;
-
       const key = "field_" + Date.now();
       const options = type === "select" ? optsRaw.split(",").map(s => s.trim()).filter(Boolean) : [];
-      const { error } = await sb.from(cfgTable).insert([{
-        field_key: key, field_label: label, field_type: type, options, is_system: false, sort_order: cfgList.length + 1
+      const { error } = await sb.from("field_configs").insert([{
+        field_key: key, field_label: label, field_type: type, options, is_system: false, sort_order: state.configs.length + 1
       }]);
       if (error) return alert("항목 추가 오류: " + error.message);
       await loadAllData();
@@ -1770,7 +1049,6 @@ function renderAlertSettingModal() {
 
     async function saveFieldConfig(id, key) {
       if (!canModifyContent()) return;
-      const cfgTable = state.activeTab === "order" ? "order_field_configs" : "field_configs";
       const typeEl = document.getElementById("type_" + id);
       const optsEl = document.getElementById("opt_" + id);
       let newType = typeEl ? typeEl.value : "text";
@@ -1783,7 +1061,7 @@ function renderAlertSettingModal() {
         ? optsEl.value.split(",").map(s => s.trim()).filter(Boolean)
         : [];
 
-      const { error } = await sb.from(cfgTable).update({ field_type: newType, options }).eq("id", id);
+      const { error } = await sb.from("field_configs").update({ field_type: newType, options }).eq("id", id);
       if (error) return alert("저장 오류: " + error.message);
       await loadAllData();
       alert("설정이 저장되었습니다.");
@@ -1792,9 +1070,8 @@ function renderAlertSettingModal() {
 
     async function deleteCustomField(id) {
       if (!canModifyContent()) return;
-      const cfgTable = state.activeTab === "order" ? "order_field_configs" : "field_configs";
       if (!confirm("이 추가 항목을 삭제할까요?")) return;
-      await sb.from(cfgTable).delete().eq("id", id);
+      await sb.from("field_configs").delete().eq("id", id);
       await loadAllData();
       render();
     }
@@ -1891,82 +1168,8 @@ function renderAlertSettingModal() {
       });
     }
 
-    function matchesOrderBaseFilters(r) {
-      if (state.orderModelFilter !== "전체" && (r.model_name || "") !== state.orderModelFilter) return false;
-      if (state.orderOrdererFilter !== "전체" && (r.orderer || "") !== state.orderOrdererFilter) return false;
-      if (state.orderDestTypeFilter !== "전체" && (r.dest_type || "") !== state.orderDestTypeFilter) return false;
-
-      if (state.orderDateRangeMode) {
-        if (state.orderDateFrom || state.orderDateTo) {
-          const dVal = getLocalDateStr(r, state.orderDateFilterKey);
-          if (!dVal) return false;
-          if (state.orderDateFrom && dVal < state.orderDateFrom) return false;
-          if (state.orderDateTo && dVal > state.orderDateTo) return false;
-        }
-      } else {
-        if (state.orderDateSingle) {
-          const dVal = getLocalDateStr(r, state.orderDateFilterKey);
-          if (!dVal || dVal !== state.orderDateSingle) return false;
-        }
-      }
-
-      if (state.orderSearch) {
-        const q = state.orderSearch.toLowerCase().trim();
-        const qDigits = q.replace(/-/g, "");
-        const target = `${r.client_name} ${r.shipment_status} ${r.model_name} ${r.orderer} ${r.pump_change} ${r.option_add} ${r.serial_number} ${r.dest_type} ${r.dest_address} ${r.dest_phone} ${r.remarks} ${r.created_by}`.toLowerCase();
-        const phoneDigits = `${r.dest_phone || ""}`.replace(/-/g, "");
-        if (!target.includes(q) && !(qDigits && phoneDigits.includes(qDigits))) return false;
-      }
-      return true;
-    }
-
-    function getFilteredOrderRecords() {
-      const visibleSource = getVisibleOrderRecords();
-      const filtered = visibleSource.filter(r => {
-        const normRec = normalizeStatus(r.shipment_status);
-        const isDoneSelected = state.orderStatusFilters.some(sf => normalizeStatus(sf) === "출고완료");
-
-        if (normRec === "출고완료" && !state.showCompletedOrder && !isDoneSelected) {
-          return false;
-        }
-
-        if (state.orderStatusFilters.length > 0) {
-          const matched = state.orderStatusFilters.some(sf => {
-            if (sf === "긴급납기") {
-              const theme = getOrderDueTheme(r.due_date, r.shipment_status);
-              return ["overdue", "dday", "d1"].includes(theme.level);
-            }
-            return normalizeStatus(r.shipment_status) === normalizeStatus(sf);
-          });
-          if (!matched) return false;
-        }
-        return matchesOrderBaseFilters(r);
-      });
-
-      const key = state.orderSortKey;
-      const mult = state.orderSortDir === "asc" ? 1 : -1;
-
-      return [...filtered].sort((a, b) => {
-        if (key === "lead_days") {
-          const da = calcLeadDays(a.receipt_date, a.due_date);
-          const db = calcLeadDays(b.receipt_date, b.due_date);
-          if (da === null && db === null) return 0;
-          if (da === null) return 1;
-          if (db === null) return -1;
-          return (da - db) * mult;
-        }
-        const va = String(a[key] ?? "").trim();
-        const vb = String(b[key] ?? "").trim();
-        if (!va && !vb) return 0;
-        if (!va) return 1;
-        if (!vb) return -1;
-        return va.localeCompare(vb, "ko") * mult;
-      });
-    }
-
     function getExportTargetRecords() {
-      const isOrder = state.activeTab === "order";
-      const baseRows = isOrder ? getFilteredOrderRecords() : getFilteredRecords();
+      const baseRows = getFilteredRecords();
       if (!state.exportDateFrom && !state.exportDateTo) return baseRows;
       return baseRows.filter(r => {
         const dVal = getLocalDateStr(r, state.exportDateKey);
@@ -1978,16 +1181,15 @@ function renderAlertSettingModal() {
     }
 
     function exportExcel(format) {
-      const isOrder = state.activeTab === "order";
       const rows = getExportTargetRecords();
       if (rows.length === 0) return alert("선택한 기간에 해당하는 내역이 없습니다.");
 
-      const baseFileName = isOrder ? "KOASIS발주대장" : "AS접수대장";
+      const baseFileName = "AS접수대장";
       const rangeSuffix = (state.exportDateFrom || state.exportDateTo)
         ? `_${state.exportDateFrom || "처음"}~${state.exportDateTo || "현재"}`
         : `_${new Date().toISOString().slice(0, 10)}`;
 
-      buildExcelAndDownload(rows, isOrder, baseFileName, rangeSuffix, format);
+      buildExcelAndDownload(rows, baseFileName, rangeSuffix, format);
 
       state.exportModalOpen = false;
       render();
@@ -1996,15 +1198,13 @@ function renderAlertSettingModal() {
 
     function statusBadge(st) {
       const clean = normalizeStatus(st);
-      if (clean === "접수" || clean === "발주접수") return "bg-blue-100 text-blue-700 border border-blue-200";
-      if (clean === "제작중" || clean === "생산중") return "bg-sky-100 text-sky-700 border border-sky-200";
-      if (clean === "출고대기") return "bg-orange-100 text-orange-700 border border-orange-200";
-      if (clean === "부품대기" || clean === "자재준비") return "bg-rose-100 text-rose-700 border border-rose-200";
+      if (clean === "접수") return "bg-blue-100 text-blue-700 border border-blue-200";
+      if (clean === "부품대기") return "bg-rose-100 text-rose-700 border border-rose-200";
       if (clean === "타업체수리요청") return "bg-purple-100 text-purple-700 border border-purple-200";
       if (clean === "프로그램수정대기") return "bg-indigo-100 text-indigo-700 border border-indigo-200";
-      if (clean === "처리완료" || clean === "출고완료") return "bg-emerald-100 text-emerald-700 border border-emerald-200";
-      if (clean === "처리중" || clean === "대기중") return "bg-amber-100 text-amber-800 border border-amber-200";
-      if (clean === "보류" || clean === "발주취소") return "bg-slate-200 text-slate-700 border border-slate-300";
+      if (clean === "처리완료") return "bg-emerald-100 text-emerald-700 border border-emerald-200";
+      if (clean === "처리중") return "bg-amber-100 text-amber-800 border border-amber-200";
+      if (clean === "보류") return "bg-slate-200 text-slate-700 border border-slate-300";
       return "bg-slate-100 text-slate-700 border border-slate-200";
     }
 
@@ -2066,30 +1266,10 @@ function renderAlertSettingModal() {
       return null;
     }
 
-    function getOrderCfg(key) {
-      const found = state.orderConfigs.find(c => c.field_key === key);
-      const fallback = DEFAULT_ORDER_CONFIGS.find(c => c.field_key === key);
-      const cfg = found || fallback;
-      if (!cfg) return null;
-      if (ORDER_FORCE_SELECT_KEYS.includes(key)) {
-        let mergedOpts = [...(cfg.options || [])];
-        if (mergedOpts.length === 0 && key === "orderer" && state.teamUsernames.length > 0) {
-          mergedOpts = [...state.teamUsernames];
-        }
-        if (mergedOpts.length === 0 && fallback?.options) {
-          mergedOpts = [...fallback.options];
-        }
-        return { ...cfg, field_type: "select", options: mergedOpts };
-      }
-      return cfg;
-    }
-
     function renderSortTh(key, label, alignRight = false) {
-      const curKey = state.activeTab === "order" ? state.orderSortKey : state.sortKey;
-      const curDir = state.activeTab === "order" ? state.orderSortDir : state.sortDir;
-      const active = curKey === key;
+      const active = state.sortKey === key;
       const icon = active
-        ? (curDir === "asc" ? `<span class="text-blue-600 ml-1">▲</span>` : `<span class="text-blue-600 ml-1">▼</span>`)
+        ? (state.sortDir === "asc" ? `<span class="text-blue-600 ml-1">▲</span>` : `<span class="text-blue-600 ml-1">▼</span>`)
         : `<span class="text-gray-300 ml-1">⇅</span>`;
       return `
         <th onclick="toggleSort('${key}')" class="p-3 cursor-pointer select-none hover:bg-slate-100 transition ${alignRight ? "text-right" : ""} ${active ? "text-blue-700 bg-blue-50" : "bg-slate-50"}">
@@ -2097,7 +1277,6 @@ function renderAlertSettingModal() {
         </th>`;
     }
 
-    // AS 접수 대장 목록 렌더링
     function buildRecordsHtml() {
       const baseFiltered = state.records.filter(matchesBaseFilters);
       const filtered = getFilteredRecords();
@@ -2158,7 +1337,6 @@ function renderAlertSettingModal() {
           <div class="hidden md:block text-[11px] text-slate-400">💡 Shift + 마우스 휠 또는 표 하단 스크롤바로 좌우 이동</div>
         </div>
 
-        <!-- PC 화면: 표(테이블) 뷰 -->
         <div class="hidden md:block bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-auto max-h-[calc(100vh-220px)] table-scroll-container">
           <table class="w-full text-sm text-left whitespace-nowrap">
             <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 sticky top-0 z-10 shadow-2xs">
@@ -2229,7 +1407,6 @@ function renderAlertSettingModal() {
           </table>
         </div>
 
-        <!-- 모바일 화면: 카드 뷰 -->
         <div class="md:hidden space-y-3">
           ${filtered.map(r => {
             const pt = r.payment_type || "";
@@ -2292,226 +1469,10 @@ function renderAlertSettingModal() {
       `;
     }
 
-    // KOASIS 발주 대장 목록 렌더링
-    function buildOrderRecordsHtml() {
-      const visibleOrders = getVisibleOrderRecords();
-      const baseFiltered = visibleOrders.filter(matchesOrderBaseFilters);
-      const filtered = getFilteredOrderRecords();
-
-      const doneCnt = baseFiltered.filter(r => normalizeStatus(r.shipment_status) === "출고완료").length;
-      const activeTotalCnt = baseFiltered.length - doneCnt;
-      const urgentCnt = baseFiltered.filter(r => ["overdue", "dday", "d1"].includes(getOrderDueTheme(r.due_date, r.shipment_status).level)).length;
-      const statusOpts = getOrderCfg("shipment_status")?.options || ["제작중","출고대기","출고완료","발주취소"];
-      const isAllActive = state.orderStatusFilters.length === 0;
-      const isOrderStatusSelected = (st) => state.orderStatusFilters.some(sf => normalizeStatus(sf) === normalizeStatus(st));
-
-      const getChipStyle = (st, isSelected) => {
-        const clean = normalizeStatus(st);
-        if (clean === "발주접수") return isSelected ? "bg-blue-600 text-white shadow-sm" : "bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200";
-        if (clean === "제작중" || clean === "생산중") return isSelected ? "bg-sky-600 text-white shadow-sm" : "bg-sky-100 text-sky-700 hover:bg-sky-200 border border-sky-200";
-        if (clean === "출고대기") return isSelected ? "bg-orange-500 text-white shadow-sm" : "bg-orange-100 text-orange-700 hover:bg-orange-200 border border-orange-200";
-        if (clean === "자재준비") return isSelected ? "bg-rose-600 text-white shadow-sm" : "bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200";
-        if (clean === "출고완료") {
-          if (isSelected) return "bg-emerald-600 text-white border border-emerald-600 shadow-sm";
-          if (state.showCompletedOrder) return "bg-emerald-100 text-emerald-700 hover:bg-emerald-200 border border-emerald-300";
-          return "bg-slate-100 text-slate-500 border border-dashed border-slate-300 hover:bg-emerald-50 hover:text-emerald-700";
-        }
-        if (clean === "발주취소" || clean === "보류") return isSelected ? "bg-slate-600 text-white shadow-sm" : "bg-slate-200/80 text-slate-700 hover:bg-slate-200 border border-slate-300";
-        return isSelected ? "bg-slate-700 text-white shadow-sm" : "bg-slate-100 text-slate-700 hover:bg-slate-200";
-      };
-
-      return `
-        <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 px-3.5 py-3 mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm">
-            <button type="button" onclick="toggleQuickStatusFilter('전체')" class="px-3 py-1.5 rounded-xl font-bold transition ${isAllActive ? "bg-slate-800 text-white shadow-sm" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}">
-              ${state.showCompletedOrder ? "전체" : "진행전체"} <b>${state.showCompletedOrder ? baseFiltered.length : activeTotalCnt}</b>건
-            </button>
-            ${urgentCnt > 0 ? `
-              <button type="button" onclick="toggleQuickStatusFilter('긴급납기')" class="px-3 py-1.5 rounded-xl font-extrabold transition border ${isOrderStatusSelected("긴급납기") ? "bg-amber-500 text-white border-amber-600 shadow-sm" : "bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100"}">
-                ${isOrderStatusSelected("긴급납기") ? "✓ " : ""}⏰ 납기임박(D-1/지연) <b>${urgentCnt}</b>건
-              </button>
-            ` : ""}
-            ${statusOpts.map(st => {
-              const cnt = baseFiltered.filter(r => normalizeStatus(r.shipment_status) === normalizeStatus(st)).length;
-              const isSelected = isOrderStatusSelected(st);
-              const isDoneChip = normalizeStatus(st) === "출고완료";
-              const prefix = isSelected ? "✓ " : (isDoneChip && !state.showCompletedOrder ? "🙈 " : "");
-              return `
-                <button type="button" onclick="toggleQuickStatusFilter('${st.replace(/'/g, "\\'")}')" class="px-3 py-1.5 rounded-xl font-bold transition ${getChipStyle(st, isSelected)}">
-                  ${prefix}${st} <b>${cnt}</b>
-                </button>`;
-            }).join("")}
-          </div>
-          <div class="flex items-center gap-2">
-            <button type="button" onclick="toggleShowCompleted()" class="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full font-bold border transition ${state.showCompletedOrder ? "bg-emerald-600 text-white border-emerald-600 shadow-2xs" : "bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200"}">
-              ${state.showCompletedOrder ? "👁️ 출고완료 함께표시중" : `🙈 출고완료 숨김중 (${doneCnt}건)`}
-            </button>
-            <div class="hidden sm:inline-flex items-center gap-1.5 text-[11px] bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-full font-semibold">
-              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>실시간 동기화
-            </div>
-          </div>
-        </div>
-
-        <div class="text-xs text-slate-500 mb-2 px-1 flex flex-wrap justify-between items-center gap-1">
-          <div>
-            현재 발주 목록 <b class="text-slate-800">${filtered.length}</b>건 표시 중
-            ${!canModifyContent() ? `<span class="text-amber-700 font-bold ml-1">(🔒 읽기 전용 계정 · 조회만 가능)</span>` : ""}
-            ${!isAdminRole() ? `<span class="text-indigo-600 font-bold ml-1">(발주자: '${state.username}' 본인 건만 표시)</span>` : ""}
-            ${state.orderStatusFilters.length > 0
-              ? `<span class="text-indigo-600 font-semibold ml-1">(${state.orderStatusFilters.join(" + ")} 선택됨 · 다시 누르면 해제)</span>`
-              : (!state.showCompletedOrder && doneCnt > 0
-                ? `<span class="text-slate-400 ml-1">(출고완료 ${doneCnt}건 자동 숨김 · 우측 '출고완료' 버튼 클릭 시 표시)</span>`
-                : "")}
-          </div>
-          <div class="flex items-center gap-3 text-[11px]">
-            <span class="hidden md:inline text-slate-400">💡 Shift + 휠 또는 표 하단 스크롤바로 좌우 이동</span>
-            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-amber-300 border border-amber-500"></span>D-1 내일납기</span>
-            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-orange-300 border border-orange-500"></span>오늘납기</span>
-            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-red-300 border border-red-600"></span>납기지연</span>
-          </div>
-        </div>
-
-        <!-- PC 화면: 발주 대장 테이블 뷰 -->
-        <div class="hidden md:block bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-auto max-h-[calc(100vh-220px)] table-scroll-container">
-          <table class="w-full text-sm text-left whitespace-nowrap">
-            <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 sticky top-0 z-10 shadow-2xs">
-              <tr>
-                ${renderSortTh("shipment_status", "출고 현황")}
-                ${renderSortTh("client_name", "발주처")}
-                ${renderSortTh("model_name", "모델명")}
-                ${renderSortTh("serial_number", "기대번호")}
-                ${renderSortTh("receipt_date", "접수일")}
-                ${renderSortTh("due_date", "납기일")}
-                ${renderSortTh("lead_days", "소요 예정일")}
-                ${renderSortTh("orderer", "발주자")}
-                ${renderSortTh("pump_change", "펌프 변경")}
-                ${renderSortTh("option_add", "옵션 추가")}
-                ${renderSortTh("dest_type", "출고지 유형")}
-                ${renderSortTh("dest_address", "출고지 주소")}
-                ${renderSortTh("dest_phone", "출고지 전화번호")}
-                ${renderSortTh("remarks", "비고")}
-                ${renderSortTh("created_at", "생성일시 / 생성자")}
-                ${renderSortTh("updated_at", "최종 편집 일시 / 편집자")}
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100">
-              ${filtered.map(r => {
-                const st = r.shipment_status || "제작중";
-                const leadText = formatLeadDaysText(r.receipt_date, r.due_date);
-                const createdStr = formatDateTime(r.created_at);
-                const updatedStr = r.updated_at && r.updated_by ? formatDateTime(r.updated_at) : "";
-                const theme = getOrderDueTheme(r.due_date, st);
-                return `
-                <tr onclick='openForm(${JSON.stringify(r).replace(/'/g, "&#39;")})' class="${theme.rowClass} cursor-pointer transition">
-                  <td class="p-3"><span class="px-2.5 py-1 rounded-full text-xs font-bold ${statusBadge(st)}">${st}</span></td>
-                  <td class="p-3 font-bold text-slate-900">${r.client_name || ""}</td>
-                  <td class="p-3 font-semibold text-indigo-950">${r.model_name || ""}</td>
-                  <td class="p-3 font-mono text-xs text-slate-600">${r.serial_number || "-"}</td>
-                  <td class="p-3 text-slate-600">${r.receipt_date || ""}</td>
-                  <td class="p-3">
-                    <div class="flex items-center gap-1.5">
-                      <span class="font-bold ${theme.level === 'overdue' ? 'text-red-700' : theme.level === 'dday' ? 'text-orange-700' : theme.level === 'd1' ? 'text-amber-800' : 'text-blue-700'}">${r.due_date || "-"}</span>
-                      ${theme.badgeHtml}
-                    </div>
-                  </td>
-                  <td class="p-3"><span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold">${leadText}</span></td>
-                  <td class="p-3">${r.orderer || "-"}</td>
-                  <td class="p-3">${r.pump_change || "-"}</td>
-                  <td class="p-3">
-                    ${r.option_add ? r.option_add.split(",").map(o => `<span class="inline-block mr-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-xs font-semibold">${o.trim()}</span>`).join("") : "-"}
-                  </td>
-                  <td class="p-3">${r.dest_type || "-"}</td>
-                  <td class="p-3 max-w-xs truncate">${r.dest_address || "-"}</td>
-                  <td class="p-3 font-mono text-xs">${r.dest_phone || "-"}</td>
-                  <td class="p-3 max-w-xs truncate text-slate-600">${r.remarks || ""}</td>
-                  <td class="p-3 text-xs text-slate-600">
-                    <div>${createdStr}</div>
-                    <div class="text-[11px] text-slate-400">생성: ${r.created_by || "-"}</div>
-                  </td>
-                  <td class="p-3 text-xs text-slate-600">
-                    <div>${updatedStr || "-"}</div>
-                    ${r.updated_by ? `<div class="text-[11px] text-slate-400">편집: ${r.updated_by}</div>` : ""}
-                  </td>
-                </tr>`;
-              }).join("")}
-            </tbody>
-          </table>
-        </div>
-
-        <!-- 모바일 화면: 발주 대장 카드 뷰 -->
-        <div class="md:hidden space-y-3">
-          ${filtered.map(r => {
-            const st = r.shipment_status || "제작중";
-            const leadText = formatLeadDaysText(r.receipt_date, r.due_date);
-            const createdStr = formatDateTime(r.created_at);
-            const updatedStr = r.updated_at && r.updated_by ? formatDateTime(r.updated_at) : "";
-            const safeAddr = (r.dest_address || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-            const theme = getOrderDueTheme(r.due_date, st);
-            return `
-            <div onclick='openForm(${JSON.stringify(r).replace(/'/g, "&#39;")})' class="${theme.cardClass} p-4 rounded-2xl shadow-sm active:scale-[0.99] transition">
-              <div class="flex justify-between items-start gap-2 mb-2.5">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold ${statusBadge(st)}">${st}</span>
-                  <span class="font-extrabold text-base text-slate-900">${r.client_name || "발주처 미입력"}</span>
-                </div>
-                <div class="shrink-0 flex flex-col items-end gap-1">
-                  ${theme.badgeHtml}
-                  <span class="text-[11px] text-slate-400 font-medium">접수 ${r.receipt_date || ""}</span>
-                </div>
-              </div>
-
-              <div class="text-sm text-slate-700 space-y-2">
-                <div class="flex items-center justify-between">
-                  <div>🏭 <b class="text-slate-900">${r.model_name || "모델미입력"}</b> ${r.serial_number ? `<span class="text-xs font-mono bg-white/80 border border-slate-200 px-1.5 py-0.5 rounded text-slate-600 ml-1">${r.serial_number}</span>` : ""}</div>
-                </div>
-
-                <div class="grid grid-cols-3 gap-1.5 text-xs ${theme.dueBoxClass} border px-3 py-2 rounded-xl">
-                  <div>
-                    <div class="text-[10px] opacity-75 font-semibold">납기일</div>
-                    <div class="font-extrabold text-sm mt-0.5">${r.due_date || "미정"}</div>
-                  </div>
-                  <div class="border-x border-current/15 px-2">
-                    <div class="text-[10px] opacity-75 font-semibold">소요 예정일</div>
-                    <div class="font-bold mt-0.5">${leadText}</div>
-                  </div>
-                  <div class="pl-1">
-                    <div class="text-[10px] opacity-75 font-semibold">발주자</div>
-                    <div class="font-bold mt-0.5">${r.orderer || "-"}</div>
-                  </div>
-                </div>
-
-                <div class="flex flex-wrap gap-1.5 text-xs">
-                  ${r.pump_change ? `<span class="bg-white/90 border border-slate-200 px-2.5 py-1 rounded-lg text-slate-700">펌프: <b>${r.pump_change}</b></span>` : ""}
-                  ${r.dest_type ? `<span class="bg-indigo-100/80 text-indigo-800 px-2.5 py-1 rounded-lg font-semibold">출고: ${r.dest_type}</span>` : ""}
-                  ${r.option_add ? r.option_add.split(",").map(o => `<span class="bg-emerald-100/80 text-emerald-800 px-2.5 py-1 rounded-lg font-semibold">+ ${o.trim()}</span>`).join("") : ""}
-                </div>
-
-                <div class="flex items-center justify-between gap-2 bg-white/85 border border-slate-200/80 px-2.5 py-1.5 rounded-xl">
-                  <span class="flex-1 leading-snug text-xs text-slate-700">📍 ${r.dest_address || "출고지 주소 미입력"}</span>
-                  ${r.dest_address ? `<button type="button" onclick="event.stopPropagation(); copyText('${safeAddr}')" class="shrink-0 bg-indigo-50 active:bg-indigo-100 text-indigo-700 border border-indigo-200 px-2.5 py-1 rounded-lg text-[11px] font-bold">📋 복사</button>` : ""}
-                </div>
-                ${r.remarks ? `<div class="text-slate-700 bg-white/80 border border-slate-200/60 p-2.5 rounded-xl text-xs">📝 ${r.remarks}</div>` : ""}
-              </div>
-
-              <div class="mt-2.5 pt-2 border-t border-black/5 flex justify-between items-center text-xs gap-2">
-                <div class="text-slate-500 leading-relaxed text-[11px]">
-                  <div>생성: ${createdStr} (${r.created_by || "-"})</div>
-                  ${updatedStr ? `<div>편집: ${updatedStr} (${r.updated_by})</div>` : ""}
-                </div>
-                <div class="shrink-0">
-                  ${r.dest_phone ? `<a href="tel:${r.dest_phone}" onclick="event.stopPropagation()" class="inline-flex items-center gap-1 bg-emerald-500 active:bg-emerald-600 text-white px-3 py-1.5 rounded-xl font-bold shadow-xs">📞 전화</a>` : ""}
-                </div>
-              </div>
-            </div>`;
-          }).join("")}
-        </div>
-      `;
-    }
-
     function renderRecordsArea() {
       const container = document.getElementById("recordsArea");
       if (container) {
-        container.innerHTML = state.activeTab === "order" ? buildOrderRecordsHtml() : buildRecordsHtml();
+        container.innerHTML = buildRecordsHtml();
       }
     }
 
@@ -2524,7 +1485,7 @@ function renderAlertSettingModal() {
             <form onsubmit="handleLogin(event)" class="bg-white/95 backdrop-blur p-8 rounded-3xl shadow-2xl w-full max-w-sm space-y-5 border border-white/20">
               <div class="text-center">
                 <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-black text-xl shadow-md mb-3">K</div>
-                <h1 class="text-2xl font-extrabold text-slate-900 tracking-tight">KOASIS 통합 관리 대장</h1>
+                <h1 class="text-2xl font-extrabold text-slate-900 tracking-tight">KOASIS AS 접수 대장</h1>
                 <p class="text-xs text-slate-500 mt-1">MADE BY PJM</p>
               </div>
               <div>
@@ -2545,11 +1506,7 @@ function renderAlertSettingModal() {
         return;
       }
 
-      enforceTabPermission();
-      const isOrder = state.activeTab === "order";
       const exportRows = state.exportModalOpen ? getExportTargetRecords() : [];
-      const showAsTab = canAccessTab("as");
-      const showOrderTab = canAccessTab("order");
       const roleIcon = state.roleLevel === "master" ? "👑 " : (state.roleLevel === "sub_master" ? "🛡️ " : (!canModifyContent() ? "🔒 " : ""));
       const editable = canModifyContent();
 
@@ -2559,28 +1516,13 @@ function renderAlertSettingModal() {
             <div class="flex items-center gap-2.5 flex-wrap">
               <div class="flex items-center gap-2 mr-1">
                 <span class="w-7 h-7 rounded-lg bg-gradient-to-br from-emerald-400 to-teal-500 text-slate-950 font-black flex items-center justify-center text-sm shadow-xs">K</span>
-                <span class="hidden lg:inline font-extrabold text-base tracking-tight text-white">KOASIS</span>
+                <span class="font-extrabold text-base tracking-tight text-white">KOASIS AS 접수 대장</span>
               </div>
-              <nav class="inline-flex bg-slate-950/60 p-1 rounded-xl border border-slate-700/80">
-                ${showAsTab ? `
-                  <button type="button" onclick="switchTab('as')" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-extrabold transition ${!isOrder ? "bg-blue-600 text-white shadow-sm" : "text-slate-300 hover:text-white"}">
-                    🛠️ AS 접수 대장
-                  </button>
-                ` : ""}
-                ${showOrderTab ? `
-                  <button type="button" onclick="switchTab('order')" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-extrabold transition ${isOrder ? "bg-indigo-600 text-white shadow-sm" : "text-slate-300 hover:text-white"}">
-                    📦 KOASIS 발주 대장
-                  </button>
-                ` : ""}
-              </nav>
               <span class="text-xs bg-slate-800 text-emerald-300 border border-slate-700 px-2.5 py-1 rounded-full font-bold">
                 ${roleIcon}${state.username}님${!editable ? " (읽기전용)" : ""}
               </span>
             </div>
             <div class="flex items-center gap-1.5 text-xs flex-wrap">
-            <button type="button" onclick="requestPushPermission()" class="px-2.5 py-1.5 rounded-xl font-extrabold shadow-xs transition ${state.pushOptedIn ? "bg-emerald-900/80 text-emerald-300 border border-emerald-600/70 hover:bg-emerald-800" : "bg-amber-400 hover:bg-amber-300 text-slate-950 animate-pulse"}">
-                ${state.pushOptedIn ? "🔔 알림ON" : "🔔 알림켜기"}
-              </button>
               <button id="refreshBtn" onclick="manualRefresh()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 rounded-xl font-semibold transition">🔄 새로고침</button>
               ${isAdminRole() ? `
                 <button onclick="state.permModalOpen=true;render()" class="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl font-extrabold shadow-xs transition">${state.roleLevel === "master" ? "👑" : "🛡️"} 권한관리</button>
@@ -2589,227 +1531,109 @@ function renderAlertSettingModal() {
               ${editable ? `<button onclick="state.configModalOpen=true;render()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 rounded-xl font-semibold transition">⚙️ 항목관리</button>` : ""}
               <button onclick="openExportModal()" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold shadow-xs transition">📥 엑셀다운</button>
               <button onclick="state.pwModalOpen=true;render()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl font-medium transition">비번변경</button>
-              <button onclick="handleLogout()" class="px-2 py-1.5 text-slate-400 hover:text-rose-400 font-medium transition">로그아웃</button>
+              <button onclick="handleLogout()" class="px-2.5 py-1.5 text-slate-400 hover:text-rose-400 font-medium transition">로그아웃</button>
             </div>
           </div>
         </header>
       `;
 
-      let mainHtml = "";
-      if (isOrder) {
-        const visibleOrders = getVisibleOrderRecords();
-        const ordStatusOpts = getOrderCfg("shipment_status")?.options || ["제작중","출고대기","출고완료","발주취소"];
-        const ordDestOpts = getOrderCfg("dest_type")?.options || ["농가직송","대리점","화물","방문수령","기타"];
+      const statusOpts = getCfg("status")?.options || ["접수","처리중","부품대기","타업체 수리 요청","프로그램 수정 대기","처리완료","보류"];
+      const sidoOpts = getCfg("region_sido")?.options || Object.keys(KOREA_REGIONS);
 
-        const ordModelSet = new Set([
-          ...(getOrderCfg("model_name")?.options || []),
-          ...visibleOrders.map(r => (r.model_name || "").trim()).filter(Boolean)
-        ]);
-        const ordModelOpts = Array.from(ordModelSet);
+      const modelSet = new Set([
+        ...(getCfg("model_name")?.options || []),
+        ...state.records.map(r => (r.model_name || "").trim()).filter(Boolean)
+      ]);
+      const modelOpts = Array.from(modelSet);
 
-        const ordOrdererSet = new Set([
-          ...(getOrderCfg("orderer")?.options || []),
-          ...visibleOrders.map(r => (r.orderer || "").trim()).filter(Boolean)
-        ]);
-        const ordOrdererOpts = Array.from(ordOrdererSet);
+      const visitorSet = new Set([
+        ...(getCfg("visitor")?.options || []),
+        ...state.records.map(r => (r.visitor || "").trim()).filter(Boolean)
+      ]);
+      const visitorOpts = Array.from(visitorSet);
 
-        const curOrderSortVal = `${state.orderSortKey}:${state.orderSortDir}`;
-        const hasOrderDate = state.orderDateRangeMode
-          ? Boolean(state.orderDateFrom || state.orderDateTo)
-          : Boolean(state.orderDateSingle);
-        const ordDropdownStatusVal = state.orderStatusFilters.length === 0
-          ? "전체"
-          : (state.orderStatusFilters.length === 1 ? state.orderStatusFilters[0] : "__MULTI__");
+      const currentSortVal = `${state.sortKey}:${state.sortDir}`;
+      const asDropdownStatusVal = state.statusFilters.length === 0
+        ? "전체"
+        : (state.statusFilters.length === 1 ? state.statusFilters[0] : "__MULTI__");
 
-        mainHtml = `
-          <main class="max-w-7xl mx-auto p-3.5 sm:p-4 pb-24 md:pb-6">
-            <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200/80 mb-3 space-y-2.5">
-              <div class="flex gap-2 items-center">
-                <input id="searchInput" type="text" value="${state.orderSearch}" oninput="handleSearchInput(this.value)" placeholder="발주처, 모델명, 기대번호, 발주자, 출고지 주소, 전화번호 검색..." class="flex-1 border border-slate-300 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
-                <button id="resetFilterBtn" onclick="resetFilters()" style="display:${hasAnyActiveFilter() ? "inline-flex" : "none"}" class="shrink-0 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold">초기화</button>
-               ${isAdminRole() ? `<button type="button" onclick="state.alertModalOpen=true;render()" class="shrink-0 px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs font-extrabold transition">⏰ ${state.orderAlertEnabled ? state.orderAlertTime : "알림꺼짐"}</button>` : ""}
-                ${editable ? `<button onclick="openForm()" class="hidden md:inline-flex shrink-0 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white px-4 py-2 rounded-xl text-sm font-extrabold shadow-sm">+ 새 발주 등록</button>` : ""}
-              </div>
+      const mainHtml = `
+        <main class="max-w-7xl mx-auto p-3.5 sm:p-4 pb-24 md:pb-6">
+          <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200/80 mb-3 space-y-2.5">
+            <div class="flex gap-2 items-center">
+              <input id="searchInput" type="text" value="${state.search}" oninput="handleSearchInput(this.value)" placeholder="고객명, 연락처, 모델, 기대번호, 대리점, 방문자, 지역, 증상, 개선사항 검색..." class="flex-1 border border-slate-300 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <button id="resetFilterBtn" onclick="resetFilters()" style="display:${hasAnyActiveFilter() ? "inline-flex" : "none"}" class="shrink-0 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold">초기화</button>
+              ${editable ? `<button onclick="openForm()" class="hidden md:inline-flex shrink-0 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white px-4 py-2 rounded-xl text-sm font-extrabold shadow-sm">+ 새 AS 접수</button>` : ""}
+            </div>
 
-              <!-- 날짜 검색 바 -->
-              <div class="flex flex-wrap items-center gap-2 bg-slate-50 p-2 rounded-xl border border-slate-200/70 text-sm">
-                <select onchange="state.orderDateFilterKey=this.value;render()" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm bg-white font-semibold text-slate-700">
-                  <option value="receipt_date" ${state.orderDateFilterKey==="receipt_date"?"selected":""}>날짜: 접수일</option>
-                  <option value="due_date" ${state.orderDateFilterKey==="due_date"?"selected":""}>날짜: 납기일</option>
-                  <option value="created_at" ${state.orderDateFilterKey==="created_at"?"selected":""}>날짜: 생성일시</option>
-                </select>
-                <div class="flex items-center gap-1.5 flex-1 min-w-[230px]">
-                  ${state.orderDateRangeMode ? `
-                    <input type="date" value="${state.orderDateFrom}" onchange="state.orderDateFrom=this.value;render()" class="flex-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs sm:text-sm bg-white" />
-                    <span class="text-slate-400 font-bold">~</span>
-                    <input type="date" value="${state.orderDateTo}" onchange="state.orderDateTo=this.value;render()" class="flex-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs sm:text-sm bg-white" />
-                  ` : `
-                    <input type="date" value="${state.orderDateSingle}" onchange="state.orderDateSingle=this.value;render()" class="flex-1 sm:max-w-[200px] border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm bg-white font-medium" />
-                  `}
-                  <button type="button" onclick="toggleOrderDateRangeMode()" class="shrink-0 px-2.5 py-1.5 text-xs rounded-lg font-bold border transition ${state.orderDateRangeMode ? "bg-indigo-600 text-white border-indigo-600 shadow-2xs" : "bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50"}">
-                    ${state.orderDateRangeMode ? "📅 하루 지정" : "📅 기간 지정"}
-                  </button>
-                  ${hasOrderDate ? `<button type="button" onclick="clearOrderDateFilter()" class="shrink-0 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-500 hover:text-red-600 font-semibold">해제</button>` : ""}
-                </div>
-              </div>
-
-              <!-- 항목 필터 바 -->
-              <div class="grid grid-cols-2 md:flex md:flex-wrap gap-2">
-                <select onchange="if(this.value!=='__MULTI__') setSingleStatusDropdown(this.value)" class="border border-slate-300 rounded-xl px-2.5 py-2 text-sm bg-white">
-                  <option value="전체" ${ordDropdownStatusVal==="전체"?"selected":""}>출고 현황: 전체</option>
-                  ${ordDropdownStatusVal==="__MULTI__" ? `<option value="__MULTI__" selected>출고 현황: ${state.orderStatusFilters.length}개 선택됨</option>` : ""}
-                  <option value="긴급납기" ${ordDropdownStatusVal==="긴급납기"?"selected":""}>⏰ 납기임박(D-1/지연)</option>
-                  ${ordStatusOpts.map(o => `<option value="${o}" ${ordDropdownStatusVal===o?"selected":""}>${o}</option>`).join("")}
-                </select>
-                <select onchange="state.orderModelFilter=this.value;render()" class="border border-slate-300 rounded-xl px-2.5 py-2 text-sm bg-white">
-                  <option value="전체" ${state.orderModelFilter==="전체"?"selected":""}>모델명: 전체</option>
-                  ${ordModelOpts.map(m => `<option value="${m}" ${state.orderModelFilter===m?"selected":""}>${m}</option>`).join("")}
-                </select>
-                ${isAdminRole() ? `
-                  <select onchange="state.orderOrdererFilter=this.value;render()" class="border border-slate-300 rounded-xl px-2.5 py-2 text-sm bg-white">
-                    <option value="전체" ${state.orderOrdererFilter==="전체"?"selected":""}>발주자: 전체</option>
-                    ${ordOrdererOpts.map(v => `<option value="${v}" ${state.orderOrdererFilter===v?"selected":""}>${v}</option>`).join("")}
-                  </select>
-                ` : `
-                  <div class="border border-indigo-200 rounded-xl px-3 py-2 text-xs sm:text-sm bg-indigo-50/70 font-bold text-indigo-800 flex items-center">
-                    발주자: ${state.username} (본인 전용)
-                  </div>
-                `}
-                <select onchange="state.orderDestTypeFilter=this.value;render()" class="border border-slate-300 rounded-xl px-2.5 py-2 text-sm bg-white">
-                  <option value="전체" ${state.orderDestTypeFilter==="전체"?"selected":""}>출고지 유형: 전체</option>
-                  ${ordDestOpts.map(d => `<option value="${d}" ${state.orderDestTypeFilter===d?"selected":""}>${d}</option>`).join("")}
-                </select>
-                <select onchange="setMobileSort(this.value)" class="col-span-2 md:hidden border border-indigo-200 rounded-xl px-2.5 py-2 text-sm bg-indigo-50/60 font-bold text-indigo-900">
-                  <option value="created_at:desc" ${curOrderSortVal==="created_at:desc"?"selected":""}>정렬: 생성일시 최신순 ▼</option>
-                  <option value="due_date:asc" ${curOrderSortVal==="due_date:asc"?"selected":""}>정렬: 납기일 빠른순 ▲</option>
-                  <option value="due_date:desc" ${curOrderSortVal==="due_date:desc"?"selected":""}>정렬: 납기일 늦은순 ▼</option>
-                  <option value="receipt_date:desc" ${curOrderSortVal==="receipt_date:desc"?"selected":""}>정렬: 접수일 최신순 ▼</option>
-                  <option value="lead_days:desc" ${curOrderSortVal==="lead_days:desc"?"selected":""}>정렬: 소요 예정일 긴순 ▼</option>
-                  <option value="client_name:asc" ${curOrderSortVal==="client_name:asc"?"selected":""}>정렬: 발주처 가나다순 ▲</option>
-                  <option value="shipment_status:asc" ${curOrderSortVal==="shipment_status:asc"?"selected":""}>정렬: 출고 현황순 ▲</option>
-                </select>
+            <div class="flex flex-wrap items-center gap-2 bg-slate-50 p-2 rounded-xl border border-slate-200/70 text-sm">
+              <select onchange="state.dateFilterKey=this.value;render()" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm bg-white font-semibold text-slate-700">
+                <option value="receipt_date" ${state.dateFilterKey==="receipt_date"?"selected":""}>기간: 접수일자</option>
+                <option value="completed_date" ${state.dateFilterKey==="completed_date"?"selected":""}>기간: 처리완료일</option>
+                <option value="visit_date" ${state.dateFilterKey==="visit_date"?"selected":""}>기간: 출장예정일</option>
+                <option value="created_at" ${state.dateFilterKey==="created_at"?"selected":""}>기간: 작성일</option>
+              </select>
+              <div class="flex items-center gap-1.5 flex-1 min-w-[240px]">
+                <input type="date" value="${state.dateFrom}" onchange="state.dateFrom=this.value;render()" class="flex-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs sm:text-sm bg-white" />
+                <span class="text-slate-400 font-bold">~</span>
+                <input type="date" value="${state.dateTo}" onchange="state.dateTo=this.value;render()" class="flex-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs sm:text-sm bg-white" />
+                ${(state.dateFrom || state.dateTo) ? `<button type="button" onclick="state.dateFrom='';state.dateTo='';render()" class="px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-500 hover:text-red-600 font-semibold">해제</button>` : ""}
               </div>
             </div>
 
-            <div id="recordsArea">${buildOrderRecordsHtml()}</div>
-          </main>
-
-          ${editable ? `<button onclick="openForm()" class="md:hidden fixed bottom-5 right-5 bg-gradient-to-r from-indigo-600 to-blue-600 text-white px-5 py-3.5 rounded-full shadow-xl font-extrabold text-sm z-20 active:scale-95 transition">+ 발주 등록</button>` : ""}
-        `;
-      } else {
-        const statusOpts = getCfg("status")?.options || ["접수","처리중","부품대기","타업체 수리 요청","프로그램 수정 대기","처리완료","보류"];
-        const sidoOpts = getCfg("region_sido")?.options || Object.keys(KOREA_REGIONS);
-
-        const modelSet = new Set([
-          ...(getCfg("model_name")?.options || []),
-          ...state.records.map(r => (r.model_name || "").trim()).filter(Boolean)
-        ]);
-        const modelOpts = Array.from(modelSet);
-
-        const visitorSet = new Set([
-          ...(getCfg("visitor")?.options || []),
-          ...state.records.map(r => (r.visitor || "").trim()).filter(Boolean)
-        ]);
-        const visitorOpts = Array.from(visitorSet);
-
-        const currentSortVal = `${state.sortKey}:${state.sortDir}`;
-        const asDropdownStatusVal = state.statusFilters.length === 0
-          ? "전체"
-          : (state.statusFilters.length === 1 ? state.statusFilters[0] : "__MULTI__");
-
-        mainHtml = `
-          <main class="max-w-7xl mx-auto p-3.5 sm:p-4 pb-24 md:pb-6">
-            <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200/80 mb-3 space-y-2.5">
-              <div class="flex gap-2 items-center">
-                <input id="searchInput" type="text" value="${state.search}" oninput="handleSearchInput(this.value)" placeholder="고객명, 연락처, 모델, 기대번호, 대리점, 방문자, 지역, 증상, 개선사항 검색..." class="flex-1 border border-slate-300 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                <button id="resetFilterBtn" onclick="resetFilters()" style="display:${hasAnyActiveFilter() ? "inline-flex" : "none"}" class="shrink-0 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold">초기화</button>
-                ${editable ? `<button onclick="openForm()" class="hidden md:inline-flex shrink-0 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white px-4 py-2 rounded-xl text-sm font-extrabold shadow-sm">+ 새 AS 접수</button>` : ""}
-              </div>
-
-              <!-- 날짜 구간 검색 바 -->
-              <div class="flex flex-wrap items-center gap-2 bg-slate-50 p-2 rounded-xl border border-slate-200/70 text-sm">
-                <select onchange="state.dateFilterKey=this.value;render()" class="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm bg-white font-semibold text-slate-700">
-                  <option value="receipt_date" ${state.dateFilterKey==="receipt_date"?"selected":""}>기간: 접수일자</option>
-                  <option value="completed_date" ${state.dateFilterKey==="completed_date"?"selected":""}>기간: 처리완료일</option>
-                  <option value="visit_date" ${state.dateFilterKey==="visit_date"?"selected":""}>기간: 출장예정일</option>
-                  <option value="created_at" ${state.dateFilterKey==="created_at"?"selected":""}>기간: 작성일</option>
-                </select>
-                <div class="flex items-center gap-1.5 flex-1 min-w-[240px]">
-                  <input type="date" value="${state.dateFrom}" onchange="state.dateFrom=this.value;render()" class="flex-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs sm:text-sm bg-white" />
-                  <span class="text-slate-400 font-bold">~</span>
-                  <input type="date" value="${state.dateTo}" onchange="state.dateTo=this.value;render()" class="flex-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs sm:text-sm bg-white" />
-                  ${(state.dateFrom || state.dateTo) ? `<button type="button" onclick="state.dateFrom='';state.dateTo='';render()" class="px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-500 hover:text-red-600 font-semibold">해제</button>` : ""}
-                </div>
-              </div>
-
-              <!-- 항목 필터 바 -->
-              <div class="grid grid-cols-2 md:flex md:flex-wrap gap-2">
-                <select onchange="if(this.value!=='__MULTI__') setSingleStatusDropdown(this.value)" class="border border-slate-300 rounded-xl px-2.5 py-2 text-sm bg-white">
-                  <option value="전체" ${asDropdownStatusVal==="전체"?"selected":""}>상태: 전체</option>
-                  ${asDropdownStatusVal==="__MULTI__" ? `<option value="__MULTI__" selected>상태: ${state.statusFilters.length}개 선택됨</option>` : ""}
-                  ${statusOpts.map(o => `<option value="${o}" ${asDropdownStatusVal===o?"selected":""}>${o}</option>`).join("")}
-                </select>
-                <select onchange="state.sidoFilter=this.value;render()" class="border border-slate-300 rounded-xl px-2.5 py-2 text-sm bg-white">
-                  <option value="전체" ${state.sidoFilter==="전체"?"selected":""}>지역: 전체</option>
-                  ${sidoOpts.map(s => `<option value="${s}" ${state.sidoFilter===s?"selected":""}>${s}</option>`).join("")}
-                </select>
-                <select onchange="state.modelFilter=this.value;render()" class="border border-slate-300 rounded-xl px-2.5 py-2 text-sm bg-white">
-                  <option value="전체" ${state.modelFilter==="전체"?"selected":""}>모델명: 전체</option>
-                  ${modelOpts.map(m => `<option value="${m}" ${state.modelFilter===m?"selected":""}>${m}</option>`).join("")}
-                </select>
-                <select onchange="state.visitorFilter=this.value;render()" class="border border-slate-300 rounded-xl px-2.5 py-2 text-sm bg-white">
-                  <option value="전체" ${state.visitorFilter==="전체"?"selected":""}>방문자: 전체</option>
-                  ${visitorOpts.map(v => `<option value="${v}" ${state.visitorFilter===v?"selected":""}>${v}</option>`).join("")}
-                </select>
-                <select onchange="setMobileSort(this.value)" class="col-span-2 md:hidden border border-blue-200 rounded-xl px-2.5 py-2 text-sm bg-blue-50/60 font-bold text-blue-900">
-                  <option value="created_at:desc" ${currentSortVal==="created_at:desc"?"selected":""}>정렬: 작성일 최신순 ▼</option>
-                  <option value="receipt_date:desc" ${currentSortVal==="receipt_date:desc"?"selected":""}>정렬: 접수일자 최신순 ▼</option>
-                  <option value="completed_date:desc" ${currentSortVal==="completed_date:desc"?"selected":""}>정렬: 처리완료일 최신순 ▼</option>
-                  <option value="elapsed_days:desc" ${currentSortVal==="elapsed_days:desc"?"selected":""}>정렬: 소요일 긴순 ▼</option>
-                  <option value="visit_date:asc" ${currentSortVal==="visit_date:asc"?"selected":""}>정렬: 출장예정일 빠른순 ▲</option>
-                  <option value="urgency:desc" ${currentSortVal==="urgency:desc"?"selected":""}>정렬: 긴급도 높은순 ▼</option>
-                  <option value="status:asc" ${currentSortVal==="status:asc"?"selected":""}>정렬: 상태순 ▲</option>
-                  <option value="customer_name:asc" ${currentSortVal==="customer_name:asc"?"selected":""}>정렬: 고객명 가나다순 ▲</option>
-                  <option value="total_cost:desc" ${currentSortVal==="total_cost:desc"?"selected":""}>정렬: 합계금액 높은순 ▼</option>
-                </select>
-              </div>
+            <div class="grid grid-cols-2 md:flex md:flex-wrap gap-2">
+              <select onchange="if(this.value!=='__MULTI__') setSingleStatusDropdown(this.value)" class="border border-slate-300 rounded-xl px-2.5 py-2 text-sm bg-white">
+                <option value="전체" ${asDropdownStatusVal==="전체"?"selected":""}>상태: 전체</option>
+                ${asDropdownStatusVal==="__MULTI__" ? `<option value="__MULTI__" selected>상태: ${state.statusFilters.length}개 선택됨</option>` : ""}
+                ${statusOpts.map(o => `<option value="${o}" ${asDropdownStatusVal===o?"selected":""}>${o}</option>`).join("")}
+              </select>
+              <select onchange="state.sidoFilter=this.value;render()" class="border border-slate-300 rounded-xl px-2.5 py-2 text-sm bg-white">
+                <option value="전체" ${state.sidoFilter==="전체"?"selected":""}>지역: 전체</option>
+                ${sidoOpts.map(s => `<option value="${s}" ${state.sidoFilter===s?"selected":""}>${s}</option>`).join("")}
+              </select>
+              <select onchange="state.modelFilter=this.value;render()" class="border border-slate-300 rounded-xl px-2.5 py-2 text-sm bg-white">
+                <option value="전체" ${state.modelFilter==="전체"?"selected":""}>모델명: 전체</option>
+                ${modelOpts.map(m => `<option value="${m}" ${state.modelFilter===m?"selected":""}>${m}</option>`).join("")}
+              </select>
+              <select onchange="state.visitorFilter=this.value;render()" class="border border-slate-300 rounded-xl px-2.5 py-2 text-sm bg-white">
+                <option value="전체" ${state.visitorFilter==="전체"?"selected":""}>방문자: 전체</option>
+                ${visitorOpts.map(v => `<option value="${v}" ${state.visitorFilter===v?"selected":""}>${v}</option>`).join("")}
+              </select>
+              <select onchange="setMobileSort(this.value)" class="col-span-2 md:hidden border border-blue-200 rounded-xl px-2.5 py-2 text-sm bg-blue-50/60 font-bold text-blue-900">
+                <option value="created_at:desc" ${currentSortVal==="created_at:desc"?"selected":""}>정렬: 작성일 최신순 ▼</option>
+                <option value="receipt_date:desc" ${currentSortVal==="receipt_date:desc"?"selected":""}>정렬: 접수일자 최신순 ▼</option>
+                <option value="completed_date:desc" ${currentSortVal==="completed_date:desc"?"selected":""}>정렬: 처리완료일 최신순 ▼</option>
+                <option value="elapsed_days:desc" ${currentSortVal==="elapsed_days:desc"?"selected":""}>정렬: 소요일 긴순 ▼</option>
+                <option value="visit_date:asc" ${currentSortVal==="visit_date:asc"?"selected":""}>정렬: 출장예정일 빠른순 ▲</option>
+                <option value="urgency:desc" ${currentSortVal==="urgency:desc"?"selected":""}>정렬: 긴급도 높은순 ▼</option>
+                <option value="status:asc" ${currentSortVal==="status:asc"?"selected":""}>정렬: 상태순 ▲</option>
+                <option value="customer_name:asc" ${currentSortVal==="customer_name:asc"?"selected":""}>정렬: 고객명 가나다순 ▲</option>
+                <option value="total_cost:desc" ${currentSortVal==="total_cost:desc"?"selected":""}>정렬: 합계금액 높은순 ▼</option>
+              </select>
             </div>
+          </div>
 
-            <div id="recordsArea">${buildRecordsHtml()}</div>
-          </main>
+          <div id="recordsArea">${buildRecordsHtml()}</div>
+        </main>
 
-          ${editable ? `<button onclick="openForm()" class="md:hidden fixed bottom-5 right-5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-5 py-3.5 rounded-full shadow-xl font-extrabold text-sm z-20 active:scale-95 transition">+ AS 접수</button>` : ""}
-        `;
-      }
+        ${editable ? `<button onclick="openForm()" class="md:hidden fixed bottom-5 right-5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-5 py-3.5 rounded-full shadow-xl font-extrabold text-sm z-20 active:scale-95 transition">+ AS 접수</button>` : ""}
+      `;
 
       app.innerHTML = `
         ${headerHtml}
         ${mainHtml}
 
-        <!-- 접수/수정 모달 창 -->
-        ${state.modalOpen ? (isOrder ? renderOrderFormModal() : renderFormModal()) : ""}
-
-        <!-- 항목 및 옵션 관리 모달 창 -->
+        ${state.modalOpen ? renderFormModal() : ""}
         ${state.configModalOpen && editable ? renderConfigModal() : ""}
-
-        <!-- 마스터·서브마스터 전용: 팀원 권한 관리 모달 창 -->
         ${state.permModalOpen && isAdminRole() ? renderPermissionModal() : ""}
-
-        <!-- 마스터·서브마스터 전용: 기간/상태별 데이터 백업 및 일괄 삭제 모달 창 -->
         ${state.batchModalOpen && isAdminRole() ? renderBatchModal() : ""}
-
-        <!-- 마스터·서브마스터 전용: 발주 대장 알림 시간 설정 모달 창 -->
-        ${state.alertModalOpen && isAdminRole() ? renderAlertSettingModal() : ""}
-        
-        <!-- 모바일 전화번호 선택 바텀 시트 -->
         ${state.callSheetRecord ? renderCallSheetModal() : ""}
 
-        <!-- 엑셀 기간 및 형식 선택 모달 창 -->
         ${state.exportModalOpen ? `
           <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
             <div class="bg-white rounded-3xl p-5 w-full max-w-md space-y-4 shadow-2xl">
               <div class="flex justify-between items-center border-b pb-2.5">
-                <h2 class="font-extrabold text-lg">${isOrder ? "KOASIS 발주 대장" : "AS 접수 대장"} 엑셀 다운로드</h2>
+                <h2 class="font-extrabold text-lg">AS 접수 대장 엑셀 다운로드</h2>
                 <button onclick="state.exportModalOpen=false;render()" class="text-2xl text-slate-400 hover:text-slate-700">&times;</button>
               </div>
 
@@ -2823,16 +1647,10 @@ function renderAlertSettingModal() {
                   </div>
                 </div>
                 <select onchange="state.exportDateKey=this.value;render()" class="w-full border border-slate-300 rounded-xl px-2.5 py-2 bg-white text-sm">
-                  ${isOrder ? `
-                    <option value="receipt_date" ${state.exportDateKey==="receipt_date"?"selected":""}>기준 날짜: 접수일</option>
-                    <option value="due_date" ${state.exportDateKey==="due_date"?"selected":""}>기준 날짜: 납기일</option>
-                    <option value="created_at" ${state.exportDateKey==="created_at"?"selected":""}>기준 날짜: 생성일시</option>
-                  ` : `
-                    <option value="receipt_date" ${state.exportDateKey==="receipt_date"?"selected":""}>기준 날짜: 접수일자</option>
-                    <option value="completed_date" ${state.exportDateKey==="completed_date"?"selected":""}>기준 날짜: 처리완료일</option>
-                    <option value="visit_date" ${state.exportDateKey==="visit_date"?"selected":""}>기준 날짜: 출장예정일</option>
-                    <option value="created_at" ${state.exportDateKey==="created_at"?"selected":""}>기준 날짜: 작성일</option>
-                  `}
+                  <option value="receipt_date" ${state.exportDateKey==="receipt_date"?"selected":""}>기준 날짜: 접수일자</option>
+                  <option value="completed_date" ${state.exportDateKey==="completed_date"?"selected":""}>기준 날짜: 처리완료일</option>
+                  <option value="visit_date" ${state.exportDateKey==="visit_date"?"selected":""}>기준 날짜: 출장예정일</option>
+                  <option value="created_at" ${state.exportDateKey==="created_at"?"selected":""}>기준 날짜: 작성일</option>
                 </select>
                 <div class="flex items-center gap-2">
                   <input type="date" value="${state.exportDateFrom}" onchange="state.exportDateFrom=this.value;render()" class="flex-1 border border-slate-300 rounded-xl px-2.5 py-1.5 bg-white text-sm" />
@@ -2861,7 +1679,6 @@ function renderAlertSettingModal() {
             </div>
           </div>` : ""}
 
-        <!-- 비밀번호 변경 모달 창 -->
         ${state.pwModalOpen ? `
           <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
             <form onsubmit="handleChangePassword(event)" class="bg-white rounded-3xl p-6 w-full max-w-sm space-y-4 shadow-2xl">
@@ -2881,28 +1698,13 @@ function renderAlertSettingModal() {
       if (!r) return "";
       const items = [];
       if (r.phone) {
-        items.push({
-          title: "농가 전화 1",
-          number: r.phone,
-          icon: "🏡",
-          btnClass: "bg-emerald-600 hover:bg-emerald-700 text-white"
-        });
+        items.push({ title: "농가 전화 1", number: r.phone, icon: "🏡", btnClass: "bg-emerald-600 hover:bg-emerald-700 text-white" });
       }
       if (r.phone2) {
-        items.push({
-          title: "농가 전화 2",
-          number: r.phone2,
-          icon: "📱",
-          btnClass: "bg-teal-600 hover:bg-teal-700 text-white"
-        });
+        items.push({ title: "농가 전화 2", number: r.phone2, icon: "📱", btnClass: "bg-teal-600 hover:bg-teal-700 text-white" });
       }
       if (r.dealer_phone) {
-        items.push({
-          title: `대리점 전화${r.dealer_name ? ` (${r.dealer_name})` : ""}`,
-          number: r.dealer_phone,
-          icon: "🏢",
-          btnClass: "bg-indigo-600 hover:bg-indigo-700 text-white"
-        });
+        items.push({ title: `대리점 전화${r.dealer_name ? ` (${r.dealer_name})` : ""}`, number: r.dealer_phone, icon: "🏢", btnClass: "bg-indigo-600 hover:bg-indigo-700 text-white" });
       }
 
       return `
@@ -2932,24 +1734,20 @@ function renderAlertSettingModal() {
     }
 
     function renderBatchModal() {
-      const isOrder = state.activeTab === "order";
       const targets = getBatchTargetRecords();
-      const statusOpts = isOrder
-        ? (getOrderCfg("shipment_status")?.options || ["제작중","출고대기","출고완료","발주취소"])
-        : (getCfg("status")?.options || ["접수","처리중","부품대기","타업체 수리 요청","프로그램 수정 대기","처리완료","보류"]);
+      const statusOpts = getCfg("status")?.options || ["접수","처리중","부품대기","타업체 수리 요청","프로그램 수정 대기","처리완료","보류"];
 
       return `
         <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div class="bg-white rounded-3xl p-5 w-full max-w-lg max-h-[90vh] overflow-y-auto space-y-4 text-sm shadow-2xl">
             <div class="flex justify-between items-center border-b border-slate-200 pb-3 sticky top-0 bg-white z-10">
               <div>
-                <h2 class="font-extrabold text-lg text-slate-900">🗄️ ${isOrder ? "KOASIS 발주 대장" : "AS 접수 대장"} 데이터 백업 및 일괄 삭제</h2>
+                <h2 class="font-extrabold text-lg text-slate-900">🗄️ AS 접수 대장 데이터 백업 및 일괄 삭제</h2>
                 <p class="text-xs text-slate-500 mt-0.5">기간과 상태를 지정해 원하는 데이터만 백업하거나 일괄 삭제합니다.</p>
               </div>
               <button onclick="state.batchModalOpen=false;render()" class="text-2xl text-slate-400 hover:text-slate-700">&times;</button>
             </div>
 
-            <!-- 1. 기간 지정 -->
             <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-2.5">
               <div class="flex flex-wrap justify-between items-center gap-1">
                 <span class="font-bold text-slate-800">1. 기준 날짜 및 기간 선택</span>
@@ -2961,16 +1759,10 @@ function renderAlertSettingModal() {
                 </div>
               </div>
               <select onchange="state.batchDateKey=this.value;render()" class="w-full border border-slate-300 rounded-xl px-2.5 py-2 bg-white text-sm">
-                ${isOrder ? `
-                  <option value="receipt_date" ${state.batchDateKey==="receipt_date"?"selected":""}>기준 날짜: 접수일</option>
-                  <option value="due_date" ${state.batchDateKey==="due_date"?"selected":""}>기준 날짜: 납기일</option>
-                  <option value="created_at" ${state.batchDateKey==="created_at"?"selected":""}>기준 날짜: 생성일시</option>
-                ` : `
-                  <option value="receipt_date" ${state.batchDateKey==="receipt_date"?"selected":""}>기준 날짜: 접수일자</option>
-                  <option value="completed_date" ${state.batchDateKey==="completed_date"?"selected":""}>기준 날짜: 처리완료일</option>
-                  <option value="visit_date" ${state.batchDateKey==="visit_date"?"selected":""}>기준 날짜: 출장예정일</option>
-                  <option value="created_at" ${state.batchDateKey==="created_at"?"selected":""}>기준 날짜: 작성일</option>
-                `}
+                <option value="receipt_date" ${state.batchDateKey==="receipt_date"?"selected":""}>기준 날짜: 접수일자</option>
+                <option value="completed_date" ${state.batchDateKey==="completed_date"?"selected":""}>기준 날짜: 처리완료일</option>
+                <option value="visit_date" ${state.batchDateKey==="visit_date"?"selected":""}>기준 날짜: 출장예정일</option>
+                <option value="created_at" ${state.batchDateKey==="created_at"?"selected":""}>기준 날짜: 작성일</option>
               </select>
               <div class="flex items-center gap-2">
                 <input type="date" value="${state.batchDateFrom}" onchange="state.batchDateFrom=this.value;render()" class="flex-1 border border-slate-300 rounded-xl px-2.5 py-1.5 bg-white text-sm" />
@@ -2979,10 +1771,9 @@ function renderAlertSettingModal() {
               </div>
             </div>
 
-            <!-- 2. 상태 / 출고 현황 선택 -->
             <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-2">
               <div class="flex justify-between items-center">
-                <span class="font-bold text-slate-800">2. ${isOrder ? "출고 현황" : "상태"} 선택 <span class="text-xs font-normal text-slate-500">(미선택 시 전체 상태)</span></span>
+                <span class="font-bold text-slate-800">2. 상태 선택 <span class="text-xs font-normal text-slate-500">(미선택 시 전체 상태)</span></span>
                 ${state.batchStatuses.length > 0 ? `<button type="button" onclick="state.batchStatuses=[];render()" class="text-xs text-blue-600 font-bold">선택 해제</button>` : ""}
               </div>
               <div class="flex flex-wrap gap-1.5">
@@ -2997,13 +1788,11 @@ function renderAlertSettingModal() {
               </div>
             </div>
 
-            <!-- 대상 건수 요약 -->
             <div class="bg-blue-50 border border-blue-200 rounded-2xl p-3 flex justify-between items-center">
               <span class="font-bold text-blue-950 text-xs sm:text-sm">선택 조건에 해당하는 데이터 건수</span>
               <span class="font-extrabold text-lg text-blue-700">${targets.length}건</span>
             </div>
 
-            <!-- 3. 백업 실행 -->
             <div class="border border-emerald-200 bg-emerald-50/60 rounded-2xl p-3.5 space-y-2">
               <div class="font-extrabold text-emerald-900">💾 3-A. 조건 데이터 백업 (엑셀 다운로드)</div>
               <p class="text-xs text-emerald-800">삭제 전 반드시 백업 파일을 먼저 다운로드해 보관하세요.</p>
@@ -3013,7 +1802,6 @@ function renderAlertSettingModal() {
               </div>
             </div>
 
-            <!-- 4. 일괄 삭제 실행 -->
             <div class="border border-red-200 bg-red-50/60 rounded-2xl p-3.5 space-y-2.5">
               <div class="font-extrabold text-red-900">🗑️ 3-B. 조건 데이터 일괄 영구 삭제</div>
               <p class="text-xs text-red-700">선택된 <b>${targets.length}건</b>이 DB에서 영구 삭제됩니다. 실수 방지를 위해 아래 칸에 <b>삭제</b>라고 입력한 후 버튼을 누르세요.</p>
@@ -3035,8 +1823,8 @@ function renderAlertSettingModal() {
           <div class="bg-white rounded-3xl p-5 w-full max-w-3xl max-h-[88vh] overflow-y-auto space-y-4 text-sm shadow-2xl">
             <div class="flex justify-between items-center border-b border-slate-200 pb-3 sticky top-0 bg-white z-10">
               <div>
-                <h2 class="font-extrabold text-lg text-slate-900">${amIMaster ? "👑" : "🛡️"} 팀원 계정 · 메뉴 · 수정 권한 관리</h2>
-                <p class="text-xs text-slate-500 mt-0.5">${amIMaster ? "마스터 계정으로 모든 팀원의 등급, 메뉴 열람, 내용 수정 여부를 관리할 수 있습니다." : "서브 마스터 계정으로 일반 팀원의 권한을 관리할 수 있습니다. (마스터 계정 수정 불가)"}</p>
+                <h2 class="font-extrabold text-lg text-slate-900">${amIMaster ? "👑" : "🛡️"} 팀원 계정 · 수정 권한 관리</h2>
+                <p class="text-xs text-slate-500 mt-0.5">${amIMaster ? "마스터 계정으로 팀원의 등급 및 내용 수정 여부를 관리할 수 있습니다." : "서브 마스터 계정으로 일반 팀원의 권한을 관리할 수 있습니다. (마스터 계정 수정 불가)"}</p>
               </div>
               <button onclick="state.permModalOpen=false;render()" class="text-2xl text-slate-400 hover:text-slate-700">&times;</button>
             </div>
@@ -3044,7 +1832,6 @@ function renderAlertSettingModal() {
             <div class="space-y-2.5">
               ${state.teamMembers.map(m => {
                 const mRole = resolveRoleLevel(m);
-                const tabs = m.allowed_tabs || "all";
                 const memberCanEdit = m.can_edit !== false;
                 const isMe = m.username === state.username;
                 const safeName = m.username.replace(/'/g, "\\'");
@@ -3080,28 +1867,16 @@ function renderAlertSettingModal() {
                       </div>
                     ` : `
                       <div class="flex items-center gap-2 flex-wrap">
-                        <!-- 열람 대장 선택 -->
                         <select
                           ${isAdminMember ? "disabled" : ""}
-                          onchange="updateMemberRoleAndPermission('${safeName}', this.value, '${mRole}', ${memberCanEdit})"
-                          class="border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-bold bg-white disabled:bg-slate-100 disabled:text-slate-400">
-                          <option value="all" ${tabs === "all" || isAdminMember ? "selected" : ""}>🛠️+📦 전체 대장</option>
-                          <option value="order_only" ${tabs === "order_only" && !isAdminMember ? "selected" : ""}>📦 발주대장만</option>
-                          <option value="as_only" ${tabs === "as_only" && !isAdminMember ? "selected" : ""}>🛠️ 접수대장만</option>
-                        </select>
-
-                        <!-- 내용 수정 가능 여부 선택 -->
-                        <select
-                          ${isAdminMember ? "disabled" : ""}
-                          onchange="updateMemberRoleAndPermission('${safeName}', '${tabs}', '${mRole}', this.value === 'true')"
+                          onchange="updateMemberRoleAndPermission('${safeName}', '${mRole}', this.value === 'true')"
                           class="border rounded-xl px-2.5 py-1.5 text-xs font-bold disabled:bg-slate-100 disabled:text-slate-400 ${memberCanEdit || isAdminMember ? "border-emerald-300 bg-emerald-50/70 text-emerald-900" : "border-rose-300 bg-rose-50 text-rose-800"}">
                           <option value="true" ${memberCanEdit || isAdminMember ? "selected" : ""}>✏️ 수정/등록 가능</option>
                           <option value="false" ${!memberCanEdit && !isAdminMember ? "selected" : ""}>🔒 읽기 전용 (수정불가)</option>
                         </select>
 
-                        <!-- 계정 등급 선택 -->
                         <select
-                          onchange="updateMemberRoleAndPermission('${safeName}', '${tabs}', this.value, ${memberCanEdit})"
+                          onchange="updateMemberRoleAndPermission('${safeName}', this.value, ${memberCanEdit})"
                           class="border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-extrabold bg-white text-slate-800">
                           <option value="user" ${mRole === "user" ? "selected" : ""}>일반 팀원</option>
                           <option value="sub_master" ${mRole === "sub_master" ? "selected" : ""}>🛡️ 서브 마스터</option>
@@ -3111,12 +1886,6 @@ function renderAlertSettingModal() {
                     `}
                   </div>`;
               }).join("")}
-            </div>
-
-            <div class="bg-blue-50/80 border border-blue-200 rounded-2xl p-3 text-xs text-blue-900 space-y-1">
-              <div>• <b>👑 마스터 / 🛡️ 서브 마스터</b>는 모든 대장 열람·수정, 데이터 백업/정리, 발주 대장 전체 조회 권한을 가집니다.</div>
-              <div>• <b>🛡️ 서브 마스터</b>는 일반 팀원 권한을 변경할 수 있으나, <b>👑 마스터 계정의 권한은 수정할 수 없습니다.</b></div>
-              <div>• <b>🔒 읽기 전용</b>으로 설정된 팀원은 새 내역 등록, 기존 내용 수정·삭제가 차단되고 조회 및 전화/주소 복사만 가능합니다.</div>
             </div>
 
             <button onclick="state.permModalOpen=false;render()" class="w-full py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-sm font-bold text-slate-700">닫기</button>
@@ -3130,24 +1899,19 @@ function renderAlertSettingModal() {
       const editable = canModifyContent();
       const disAttr = editable ? "" : "disabled";
       const reqAttr = (isRequired && editable) ? "required" : "";
-      const isOrderMultiOption = (state.activeTab === "order" && cfg.field_key === "option_add");
-      const isAsSymptomMulti = (state.activeTab === "as" && cfg.field_key === "symptom_category");
-      const isMultiChip = isOrderMultiOption || isAsSymptomMulti;
-      const isFullSpan = (cfg.field_key === "address_detail" || cfg.field_key === "dest_address" || cfg.field_type === "textarea" || isMultiChip);
+      const isAsSymptomMulti = (cfg.field_key === "symptom_category");
+      const isFullSpan = (cfg.field_key === "address_detail" || cfg.field_type === "textarea" || isAsSymptomMulti);
       const fullSpan = isFullSpan ? "col-span-2" : "";
       const isPhone = PHONE_KEYS.includes(cfg.field_key);
-      const isOrderDateTrigger = state.activeTab === "order" && (cfg.field_key === "receipt_date" || cfg.field_key === "due_date");
-      const isAsDateTrigger = state.activeTab === "as" && (cfg.field_key === "receipt_date" || cfg.field_key === "completed_date");
+      const isAsDateTrigger = (cfg.field_key === "receipt_date" || cfg.field_key === "completed_date");
 
-      if (isMultiChip) {
-        const inputId = isOrderMultiOption ? "inpOptionAdd" : "inpSymptomCategory";
-        const wrapId = isOrderMultiOption ? "optionAddWrap" : "symptomCatWrap";
-        const countId = isOrderMultiOption ? "optionAddCount" : "symptomCatCount";
+      if (isAsSymptomMulti) {
+        const inputId = "inpSymptomCategory";
+        const wrapId = "symptomCatWrap";
+        const countId = "symptomCatCount";
         const selected = String(val || "").split(",").map(s => s.trim()).filter(Boolean);
         const defaultSymptomOpts = ["전원/통신불량", "센서이상", "EC/pH이상", "펌프/밸브이상", "관수제어이상", "프로그램/설정", "누수/배관", "기타"];
-        const baseOpts = (cfg.options && cfg.options.length > 0)
-          ? cfg.options
-          : (isAsSymptomMulti ? defaultSymptomOpts : []);
+        const baseOpts = (cfg.options && cfg.options.length > 0) ? cfg.options : defaultSymptomOpts;
         const allOpts = Array.from(new Set([...baseOpts, ...selected]));
 
         return `
@@ -3175,7 +1939,7 @@ function renderAlertSettingModal() {
 
       let inputHtml = "";
 
-      if (state.activeTab === "as" && cfg.field_key === "region_sido") {
+      if (cfg.field_key === "region_sido") {
         const opts = (cfg.options && cfg.options.length > 0) ? cfg.options : Object.keys(KOREA_REGIONS);
         inputHtml = `
           <select name="${nameAttr}" onchange="updateSigunSelectOptions(this.value)" ${reqAttr} ${disAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500">
@@ -3183,7 +1947,7 @@ function renderAlertSettingModal() {
             ${opts.map(o => `<option value="${o}" ${val === o ? "selected" : ""}>${o}</option>`).join("")}
             ${val && !opts.includes(val) ? `<option value="${val}" selected>${val}</option>` : ""}
           </select>`;
-      } else if (state.activeTab === "as" && cfg.field_key === "region_sigun") {
+      } else if (cfg.field_key === "region_sigun") {
         const curSido = extraContext.sidoVal || "";
         const regionList = getSigunOptionsForSido(curSido);
         const customOpts = cfg.options || [];
@@ -3203,9 +1967,7 @@ function renderAlertSettingModal() {
             ${val && !opts.includes(val) ? `<option value="${val}" selected>${val}</option>` : ""}
           </select>`;
       } else if (cfg.field_type === "date" || DATE_KEYS.includes(cfg.field_key)) {
-        const onChangeAttr = isOrderDateTrigger
-          ? `onchange="updateModalLeadTime()"`
-          : (isAsDateTrigger ? `onchange="updateAsModalElapsedDays()"` : "");
+        const onChangeAttr = isAsDateTrigger ? `onchange="updateAsModalElapsedDays()"` : "";
         inputHtml = `<input type="date" name="${nameAttr}" value="${val}" ${onChangeAttr} ${reqAttr} ${disAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500" />`;
       } else if (cfg.field_type === "textarea" || TEXTAREA_KEYS.includes(cfg.field_key)) {
         inputHtml = `<textarea name="${nameAttr}" rows="2" ${reqAttr} ${disAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500">${val}</textarea>`;
@@ -3216,7 +1978,7 @@ function renderAlertSettingModal() {
         inputHtml = `<input type="text" name="${nameAttr}" value="${val}" ${reqAttr} ${disAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500" />`;
       }
 
-      if (state.activeTab === "as" && cfg.field_key === "address_detail") {
+      if (cfg.field_key === "address_detail") {
         const extraHtml = state.modalExtraAddresses.map((addrVal, idx) => {
           const num = idx + 2;
           const safeVal = String(addrVal || "").replace(/"/g, "&quot;");
@@ -3247,15 +2009,10 @@ function renderAlertSettingModal() {
           </div>`;
       }
 
-      const copyBtn = (cfg.field_key === "dest_address")
-        ? `<button type="button" onclick="copyModalAddress()" class="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-2.5 py-0.5 rounded-lg font-bold">📋 주소 복사</button>`
-        : "";
-
       return `
         <div class="${fullSpan}">
           <div class="flex justify-between items-center mb-1">
             <label class="block font-bold text-xs text-slate-700">${displayLabel}${isRequired ? ' <span class="text-red-500 font-bold">*</span>' : ""}</label>
-            ${copyBtn}
           </div>
           ${inputHtml}
         </div>`;
@@ -3332,7 +2089,6 @@ function renderAlertSettingModal() {
                 }).join("")}
               </div>` : ""}
 
-            <!-- 비용 항목 -->
             <div class="bg-blue-50/80 border border-blue-200 p-3.5 rounded-2xl space-y-3 text-sm">
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <div>
@@ -3366,7 +2122,6 @@ function renderAlertSettingModal() {
               </div>
             </div>
 
-            <!-- 2번 요청 반영: 비용 항목 맨 밑에 추후 개선 사항 (현장 조치처럼 큰 칸) -->
             <div class="text-sm">
               <label class="block font-bold text-xs text-slate-700 mb-1">추후 개선 사항</label>
               <textarea name="future_improvement" rows="3" ${disAttr} placeholder="제품·현장 설치·프로그램 등 추후 개선이 필요한 사항을 자유롭게 입력하세요" class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500">${r.future_improvement || ""}</textarea>
@@ -3383,90 +2138,9 @@ function renderAlertSettingModal() {
         </div>`;
     }
 
-    function renderOrderFormModal() {
-      const r = state.editingRecord || {};
-      const editable = canModifyContent();
-      const today = new Date().toISOString().slice(0, 10);
-      const isEditExisting = Boolean(r.id);
-      const hasPrefill = isEditExisting || state.isCopiedOrder;
-
-      const sysCols = ORDER_SYSTEM_KEYS.map(k => getOrderCfg(k)).filter(Boolean);
-      const customCols = state.orderConfigs.filter(c => !c.is_system);
-
-      const defaultFirstStatus = (getOrderCfg("shipment_status")?.options || [])[0] || "제작중";
-
-      const initReceipt = hasPrefill ? (r.receipt_date || "") : today;
-      const initDue = r.due_date || "";
-      const leadText = formatLeadDaysText(initReceipt, initDue);
-
-      return `
-        <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-end md:items-center justify-center z-40 overflow-y-auto">
-          <form id="orderRecordForm" onsubmit="saveOrderRecord(event)" class="bg-white w-full max-w-2xl rounded-t-3xl md:rounded-3xl p-5 max-h-[92vh] overflow-y-auto space-y-4 shadow-2xl">
-            <div class="flex justify-between items-center border-b border-slate-200 pb-3 sticky top-0 bg-white z-10">
-              <div>
-                <div class="flex items-center gap-2">
-                  <h2 class="font-extrabold text-lg text-slate-900">${isEditExisting ? (editable ? "KOASIS 발주 내역 상세 / 수정" : "KOASIS 발주 내역 상세 조회") : "새 KOASIS 발주 등록"}</h2>
-                  ${state.isCopiedOrder ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-amber-100 text-amber-800 border border-amber-300">📋 동일 스펙 복사 등록중</span>` : ""}
-                  ${!editable ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">🔒 읽기 전용</span>` : ""}
-                </div>
-                <p class="text-xs text-slate-500 mt-0.5">${editable ? "필요한 항목만 입력해도 바로 저장할 수 있습니다" : "읽기 전용 권한으로 내용 수정 및 삭제가 제한됩니다"}</p>
-              </div>
-              <button type="button" onclick="state.modalOpen=false;state.isCopiedOrder=false;render()" class="text-slate-400 hover:text-slate-700 text-2xl leading-none px-1">&times;</button>
-            </div>
-
-            ${isEditExisting ? `<div class="text-xs bg-slate-100 p-2.5 rounded-xl text-slate-600">생성일시: <b>${formatDateTime(r.created_at)}</b> (생성자: <b>${r.created_by || "-"}</b>) / 최종 편집: <b>${r.updated_by || "-"}</b>${r.updated_at && r.updated_by ? ` (${formatDateTime(r.updated_at)})` : ""}</div>` : ""}
-
-            <div class="grid grid-cols-2 gap-3 text-sm">
-              ${sysCols.map(c => {
-                let val = r[c.field_key] ?? "";
-                if (!hasPrefill && c.field_key === "receipt_date") val = today;
-                if (!hasPrefill && c.field_key === "shipment_status") val = defaultFirstStatus;
-                if (!hasPrefill && c.field_key === "orderer" && !isAdminRole()) val = state.username;
-
-                const fieldHtml = renderDynamicInput(c, val, false);
-                if (c.field_key === "due_date") {
-                  return fieldHtml + `
-                    <div class="col-span-2 bg-indigo-50/80 border border-indigo-200/80 rounded-2xl px-3.5 py-2.5 flex justify-between items-center text-xs sm:text-sm">
-                      <span class="font-bold text-indigo-900">⏱️ 소요 예정일 (접수일 ~ 납기일 자동 계산)</span>
-                      <span id="modalLeadTimeDisplay" class="font-extrabold text-indigo-700 text-base">${leadText}</span>
-                    </div>`;
-                }
-                return fieldHtml;
-              }).join("")}
-            </div>
-
-            ${customCols.length > 0 ? `
-              <div class="border-t border-slate-200 pt-3 grid grid-cols-2 gap-3 text-sm">
-                ${customCols.map(c => {
-                  const val = (r.custom_fields && r.custom_fields[c.field_key]) || "";
-                  return renderDynamicInput(c, val, false);
-                }).join("")}
-              </div>` : ""}
-
-            <div class="flex flex-wrap justify-between items-center gap-2 pt-3 border-t border-slate-200">
-              <div class="flex items-center gap-1.5">
-                ${(isEditExisting && editable) ? `
-                  <button type="button" onclick="deleteRecord('${r.id}')" class="px-3.5 py-2.5 text-red-600 bg-red-50 hover:bg-red-100 rounded-xl text-sm font-bold">삭제</button>
-                  <button type="button" onclick="duplicateOrderRecord()" class="px-3.5 py-2.5 text-amber-900 bg-amber-100/80 hover:bg-amber-200/80 border border-amber-300 rounded-xl text-sm font-extrabold">📋 동일 스펙 복사 등록</button>
-                ` : ""}
-              </div>
-              <div class="flex gap-2 ml-auto">
-                <button type="button" onclick="state.modalOpen=false;state.isCopiedOrder=false;render()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-sm font-bold">${editable ? "취소" : "닫기"}</button>
-                ${editable ? `<button type="submit" class="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-extrabold shadow-sm">저장하기</button>` : ""}
-              </div>
-            </div>
-          </form>
-        </div>`;
-    }
-
     function renderConfigModal() {
-      const isOrder = state.activeTab === "order";
-      const sysCols = isOrder
-        ? ORDER_SYSTEM_KEYS.map(k => getOrderCfg(k)).filter(Boolean)
-        : SYSTEM_KEYS.map(k => getCfg(k)).filter(Boolean);
-      const customCols = isOrder
-        ? state.orderConfigs.filter(c => !c.is_system)
-        : state.configs.filter(c => !c.is_system);
+      const sysCols = SYSTEM_KEYS.map(k => getCfg(k)).filter(Boolean);
+      const customCols = state.configs.filter(c => !c.is_system);
 
       const renderConfigRow = (c) => {
         const isSelect = c.field_type === "select";
@@ -3498,7 +2172,7 @@ function renderAlertSettingModal() {
         <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div class="bg-white rounded-3xl p-5 w-full max-w-xl max-h-[90vh] overflow-y-auto space-y-5 text-sm shadow-2xl">
             <div class="flex justify-between items-center border-b border-slate-200 pb-2.5 sticky top-0 bg-white z-10">
-              <h2 class="font-extrabold text-lg">${isOrder ? "KOASIS 발주 대장" : "AS 접수 대장"} 항목 및 옵션 관리</h2>
+              <h2 class="font-extrabold text-lg">AS 접수 대장 항목 및 옵션 관리</h2>
               <button onclick="state.configModalOpen=false;render()" class="text-2xl text-slate-400 hover:text-slate-700">&times;</button>
             </div>
 
