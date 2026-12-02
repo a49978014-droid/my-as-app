@@ -163,12 +163,36 @@
       "repair_note", "replaced_parts", "replacement_type", "dealer_name", "dealer_phone"
     ];
 
-    const AS_MODAL_FIELD_ORDER = [
-      "receipt_date", "status", "customer_name", "urgency", "phone", "phone2",
-      "dealer_name", "dealer_phone", "region_sido", "region_sigun", "address_detail",
-      "model_name", "serial_number", "symptom_category", "symptom_detail",
-      "phone_action", "special_note", "receipt_channel", "visit_date", "visitor",
-      "completed_date", "repair_note", "replaced_parts", "replacement_type"
+    // 1구역: 접수일 ~ 출장 예정일 (접수/상담 단계)
+    const AS_MODAL_SECTION1_KEYS = [
+      "receipt_date",      // 1. 접수일
+      "status",            // 2. 상태
+      "customer_name",     // 3. 농가명
+      "urgency",           // 4. 긴급도
+      "phone",             // 5. 농가 전화 1
+      "phone2",            // 6. 농가 전화 2
+      "dealer_name",       // 7. 대리점명
+      "dealer_phone",      // 8. 대리점 전화
+      "region_sido",       // 9. 지역(시/도)
+      "region_sigun",      // 10. 지역(시/군)
+      "address_detail",    // 11. 상세주소 (+ 추가 상세주소)
+      "model_name",        // 12. 모델명
+      "serial_number",     // 13. 기대번호
+      "symptom_category",  // 14. 증상분류
+      "symptom_detail",    // 15. 접수시 증상
+      "phone_action",      // 16. 유선상 조치 사항
+      "special_note",      // 17. 특이사항
+      "receipt_channel",   // 18. 접수 경로
+      "visit_date"         // 19. 출장 예정일
+    ];
+
+    // 2구역: 방문자 ~ 교체유형 (+ 비용 항목 + 추후 개선 사항)
+    const AS_MODAL_SECTION2_KEYS = [
+      "visitor",           // 20. 방문자
+      "completed_date",    // 21. 완료 일자 (+ 소요일 자동 계산)
+      "repair_note",       // 22. 현장 조치
+      "replaced_parts",    // 23. 교체 부품
+      "replacement_type"   // 24. 교체유형
     ];
 
     const AS_MODAL_LABEL_OVERRIDES = {
@@ -344,7 +368,7 @@
         const num = idx + 2;
         const safeVal = String(addrVal || "").replace(/"/g, "&quot;");
         return `
-          <div class="mt-2 bg-slate-50/90 border border-slate-200 rounded-xl p-2.5">
+          <div class="mt-2 bg-white/95 border border-slate-200 rounded-xl p-2.5">
             <div class="flex justify-between items-center mb-1">
               <label class="block font-bold text-xs text-slate-600">상세주소 ${num} <span class="text-[11px] font-normal text-slate-400">(기본 주소 복사 제외)</span></label>
               <div class="flex items-center gap-1.5">
@@ -1196,16 +1220,66 @@
       showToast(`📥 ${rows.length}건 (${format.toUpperCase()}) 다운로드 완료`);
     }
 
+    // 테이블/카드 내 상태 배지 색상 (부품대기: 주황 / 접수취소: 빨강)
     function statusBadge(st) {
       const clean = normalizeStatus(st);
       if (clean === "접수") return "bg-blue-100 text-blue-700 border border-blue-200";
-      if (clean === "부품대기") return "bg-rose-100 text-rose-700 border border-rose-200";
+      if (clean === "부품대기") return "bg-orange-100 text-orange-800 border border-orange-300";
+      if (clean === "접수취소") return "bg-red-100 text-red-700 border border-red-300";
       if (clean === "타업체수리요청") return "bg-purple-100 text-purple-700 border border-purple-200";
       if (clean === "프로그램수정대기") return "bg-indigo-100 text-indigo-700 border border-indigo-200";
       if (clean === "처리완료") return "bg-emerald-100 text-emerald-700 border border-emerald-200";
       if (clean === "처리중") return "bg-amber-100 text-amber-800 border border-amber-200";
       if (clean === "보류") return "bg-slate-200 text-slate-700 border border-slate-300";
-      return "bg-slate-100 text-slate-700 border border-slate-200";
+      return "bg-teal-100 text-teal-800 border border-teal-200";
+    }
+
+    // 상단 상태 필터 버튼 색상 (부품대기: 주황 / 접수취소: 빨강)
+    function statusFilterBtnClass(st, isSelected) {
+      const clean = normalizeStatus(st);
+      if (clean === "접수") {
+        return isSelected
+          ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+          : "bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100";
+      }
+      if (clean === "부품대기") {
+        return isSelected
+          ? "bg-orange-500 text-white border-orange-500 shadow-sm"
+          : "bg-orange-50 text-orange-700 border-orange-200 hover:bg-orange-100";
+      }
+      if (clean === "접수취소") {
+        return isSelected
+          ? "bg-red-600 text-white border-red-600 shadow-sm"
+          : "bg-red-50 text-red-700 border-red-200 hover:bg-red-100";
+      }
+      if (clean === "타업체수리요청") {
+        return isSelected
+          ? "bg-purple-600 text-white border-purple-600 shadow-sm"
+          : "bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-100";
+      }
+      if (clean === "프로그램수정대기") {
+        return isSelected
+          ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+          : "bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100";
+      }
+      if (clean === "처리중") {
+        return isSelected
+          ? "bg-amber-500 text-white border-amber-500 shadow-sm"
+          : "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100";
+      }
+      if (clean === "보류") {
+        return isSelected
+          ? "bg-slate-600 text-white border-slate-600 shadow-sm"
+          : "bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200";
+      }
+      if (clean === "처리완료") {
+        if (isSelected) return "bg-emerald-600 text-white border-emerald-600 shadow-sm";
+        if (state.showCompletedAs) return "bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100";
+        return "bg-slate-100 text-slate-500 border-dashed border-slate-300 hover:bg-emerald-50 hover:text-emerald-700";
+      }
+      return isSelected
+        ? "bg-teal-600 text-white border-teal-600 shadow-sm"
+        : "bg-teal-50 text-teal-700 border-teal-200 hover:bg-teal-100";
     }
 
     function urgencyBadge(ug) {
@@ -1218,6 +1292,7 @@
 
     function getAsCardBorderClass(r) {
       if (normalizeStatus(r.status) === "처리완료") return "bg-slate-50/90 border border-slate-200 border-l-4 border-l-emerald-500";
+      if (normalizeStatus(r.status) === "접수취소") return "bg-red-50/35 border border-red-200 border-l-4 border-l-red-500";
       const ug = normalizeStatus(r.urgency);
       if (ug === "매우긴급" || ug === "최긴급") return "bg-red-50/40 border border-red-200 border-l-4 border-l-red-600";
       if (ug === "다소긴급" || ug === "긴급") return "bg-orange-50/35 border border-orange-200 border-l-4 border-l-orange-500";
@@ -1281,38 +1356,46 @@
       const baseFiltered = state.records.filter(matchesBaseFilters);
       const filtered = getFilteredRecords();
 
-      const receiptCnt = baseFiltered.filter(r => normalizeStatus(r.status) === "접수").length;
-      const partsWaitCnt = baseFiltered.filter(r => normalizeStatus(r.status) === "부품대기").length;
-      const externalRepairCnt = baseFiltered.filter(r => normalizeStatus(r.status) === "타업체수리요청").length;
-      const programModCnt = baseFiltered.filter(r => normalizeStatus(r.status) === "프로그램수정대기").length;
+      // 항목 관리의 status 옵션을 동적으로 모두 가져오되, 실제 레코드에만 있는 상태도 누락 없이 병합
+      const configuredStatuses = getCfg("status")?.options || ["접수","처리중","부품대기","타업체 수리 요청","프로그램 수정 대기","처리완료","보류"];
+      const existingNorms = new Set(configuredStatuses.map(s => normalizeStatus(s)));
+      const extraRecordStatuses = [];
+      baseFiltered.forEach(r => {
+        const raw = String(r.status || "").trim();
+        const norm = normalizeStatus(raw);
+        if (raw && !existingNorms.has(norm)) {
+          existingNorms.add(norm);
+          extraRecordStatuses.push(raw);
+        }
+      });
+      const allStatusList = [...configuredStatuses, ...extraRecordStatuses];
+
       const doneCnt = baseFiltered.filter(r => normalizeStatus(r.status) === "처리완료").length;
       const activeTotalCnt = baseFiltered.length - doneCnt;
 
       const isAllActive = state.statusFilters.length === 0;
       const isStatusSelected = (st) => state.statusFilters.some(sf => normalizeStatus(sf) === normalizeStatus(st));
-      const isDoneSelected = isStatusSelected("처리완료");
 
       return `
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 px-3.5 py-3 mb-3 flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm">
-            <button type="button" onclick="toggleQuickStatusFilter('전체')" class="px-3 py-1.5 rounded-xl font-bold transition ${isAllActive ? "bg-slate-800 text-white shadow-sm" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}">
+            <button type="button" onclick="toggleQuickStatusFilter('전체')" class="px-3 py-1.5 rounded-xl font-bold border transition ${isAllActive ? "bg-slate-800 text-white border-slate-800 shadow-sm" : "bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200"}">
               ${state.showCompletedAs ? "전체" : "진행전체"} <b>${state.showCompletedAs ? baseFiltered.length : activeTotalCnt}</b>건
             </button>
-            <button type="button" onclick="toggleQuickStatusFilter('접수')" class="px-3 py-1.5 rounded-xl font-bold transition ${isStatusSelected("접수") ? "bg-blue-600 text-white shadow-sm" : "bg-blue-50 text-blue-700 hover:bg-blue-100"}">
-              ${isStatusSelected("접수") ? "✓ " : ""}접수 <b>${receiptCnt}</b>
-            </button>
-            <button type="button" onclick="toggleQuickStatusFilter('부품대기')" class="px-3 py-1.5 rounded-xl font-bold transition ${isStatusSelected("부품대기") ? "bg-rose-600 text-white shadow-sm" : "bg-rose-50 text-rose-700 hover:bg-rose-100"}">
-              ${isStatusSelected("부품대기") ? "✓ " : ""}부품대기 <b>${partsWaitCnt}</b>
-            </button>
-            <button type="button" onclick="toggleQuickStatusFilter('타업체 수리 요청')" class="px-3 py-1.5 rounded-xl font-bold transition ${isStatusSelected("타업체수리요청") ? "bg-purple-600 text-white shadow-sm" : "bg-purple-50 text-purple-700 hover:bg-purple-100"}">
-              ${isStatusSelected("타업체수리요청") ? "✓ " : ""}타업체요청 <b>${externalRepairCnt}</b>
-            </button>
-            <button type="button" onclick="toggleQuickStatusFilter('프로그램 수정 대기')" class="px-3 py-1.5 rounded-xl font-bold transition ${isStatusSelected("프로그램수정대기") ? "bg-indigo-600 text-white shadow-sm" : "bg-indigo-50 text-indigo-700 hover:bg-indigo-100"}">
-              ${isStatusSelected("프로그램수정대기") ? "✓ " : ""}프로그램수정 <b>${programModCnt}</b>
-            </button>
-            <button type="button" onclick="toggleQuickStatusFilter('처리완료')" title="클릭 시 처리완료 내역만 보거나 해제합니다" class="px-3 py-1.5 rounded-xl font-bold transition border ${isDoneSelected ? "bg-emerald-600 text-white border-emerald-600 shadow-sm" : (state.showCompletedAs ? "bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100" : "bg-slate-100 text-slate-500 border-dashed border-slate-300 hover:bg-emerald-50 hover:text-emerald-700")}">
-              ${isDoneSelected ? "✓ " : (state.showCompletedAs ? "" : "🙈 ")}처리완료 <b>${doneCnt}</b>
-            </button>
+            ${allStatusList.map(st => {
+              const normSt = normalizeStatus(st);
+              const cnt = baseFiltered.filter(r => normalizeStatus(r.status) === normSt).length;
+              const selected = isStatusSelected(st);
+              const isDoneChip = normSt === "처리완료";
+              const prefix = selected ? "✓ " : (isDoneChip && !state.showCompletedAs ? "🙈 " : "");
+              const safeSt = st.replace(/'/g, "\\'");
+              return `
+                <button type="button" onclick="toggleQuickStatusFilter('${safeSt}')"
+                  title="${isDoneChip ? "클릭 시 처리완료 내역만 보거나 해제합니다" : ""}"
+                  class="px-3 py-1.5 rounded-xl font-bold border transition ${statusFilterBtnClass(st, selected)}">
+                  ${prefix}${st} <b>${cnt}</b>
+                </button>`;
+            }).join("")}
           </div>
           <div class="flex items-center gap-2">
             <button type="button" onclick="toggleShowCompleted()" class="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full font-bold border transition ${state.showCompletedAs ? "bg-emerald-600 text-white border-emerald-600 shadow-2xs" : "bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200"}">
@@ -1905,6 +1988,7 @@
       const isPhone = PHONE_KEYS.includes(cfg.field_key);
       const isAsDateTrigger = (cfg.field_key === "receipt_date" || cfg.field_key === "completed_date");
 
+      // 증상분류 박스 처리 (기존 스타일 그대로 유지)
       if (isAsSymptomMulti) {
         const inputId = "inpSymptomCategory";
         const wrapId = "symptomCatWrap";
@@ -1915,7 +1999,7 @@
         const allOpts = Array.from(new Set([...baseOpts, ...selected]));
 
         return `
-          <div class="${fullSpan} bg-indigo-50/60 border border-indigo-200/80 rounded-2xl p-3">
+          <div class="${fullSpan} bg-indigo-50/85 border border-indigo-200 rounded-2xl p-3 shadow-2xs">
             <div class="flex justify-between items-center mb-2">
               <label class="block font-bold text-slate-800">${displayLabel} <span class="text-xs font-normal text-indigo-700">(중복 선택 가능)</span></label>
               <span id="${countId}" class="text-xs font-extrabold text-indigo-700">${selected.length > 0 ? `${selected.length}개 선택됨` : ""}</span>
@@ -1983,7 +2067,7 @@
           const num = idx + 2;
           const safeVal = String(addrVal || "").replace(/"/g, "&quot;");
           return `
-            <div class="mt-2 bg-slate-50/90 border border-slate-200 rounded-xl p-2.5">
+            <div class="mt-2 bg-white/95 border border-slate-200 rounded-xl p-2.5">
               <div class="flex justify-between items-center mb-1">
                 <label class="block font-bold text-xs text-slate-600">상세주소 ${num} <span class="text-[11px] font-normal text-slate-400">(기본 주소 복사 제외)</span></label>
                 <div class="flex items-center gap-1.5">
@@ -2000,8 +2084,8 @@
             <div class="flex justify-between items-center mb-1 flex-wrap gap-1">
               <label class="block font-bold text-xs text-slate-700">${displayLabel}</label>
               <div class="flex items-center gap-1.5">
-                ${editable ? `<button type="button" onclick="addExtraAddress()" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-lg font-bold">+ 상세주소 추가</button>` : ""}
-                <button type="button" onclick="copyModalAddress()" class="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-2.5 py-0.5 rounded-lg font-bold">📋 주소 복사</button>
+                ${editable ? `<button type="button" onclick="addExtraAddress()" class="text-xs bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-lg font-bold">+ 상세주소 추가</button>` : ""}
+                <button type="button" onclick="copyModalAddress()" class="text-xs bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 px-2.5 py-0.5 rounded-lg font-bold">📋 주소 복사</button>
               </div>
             </div>
             ${inputHtml}
@@ -2025,7 +2109,8 @@
       const today = new Date().toISOString().slice(0, 10);
       const defaultUrgency = (getCfg("urgency")?.options || []).includes("보통") ? "보통" : "일반";
 
-      const sysCols = AS_MODAL_FIELD_ORDER.map(k => getCfg(k)).filter(Boolean);
+      const section1Cols = AS_MODAL_SECTION1_KEYS.map(k => getCfg(k)).filter(Boolean);
+      const section2Cols = AS_MODAL_SECTION2_KEYS.map(k => getCfg(k)).filter(Boolean);
       const customCols = state.configs.filter(c => !c.is_system);
 
       const initReceipt = r.id ? (r.receipt_date || "") : today;
@@ -2044,6 +2129,25 @@
       if (payType === "무상") subText = `(내부 발생비용 ${(repair+parts).toLocaleString()}원 / 부가세 0원 / 청구 0원)`;
       if (payType === "현금") subText = "(출장비 + 부품비 / 부가세 0원)";
 
+      const renderFieldItem = (c) => {
+        let val = r[c.field_key] ?? "";
+        if (!r.id && c.field_key === "receipt_date") val = today;
+        if (!r.id && c.field_key === "status") val = "접수";
+        if (!r.id && c.field_key === "urgency") val = defaultUrgency;
+        if (!r.id && c.field_key === "receipt_channel") val = "전화";
+        if (!r.id && c.field_key === "replacement_type") val = "해당없음";
+        const modalLabel = AS_MODAL_LABEL_OVERRIDES[c.field_key] || c.field_label;
+        const fieldHtml = renderDynamicInput(c, val, false, modalLabel, { sidoVal: curSido });
+        if (c.field_key === "completed_date") {
+          return fieldHtml + `
+            <div class="col-span-2 bg-white/95 border border-emerald-200 rounded-2xl px-3.5 py-2.5 flex justify-between items-center text-xs sm:text-sm">
+              <span class="font-bold text-emerald-900">⏱️ 소요일 (접수일 ~ 완료 일자 자동 계산)</span>
+              <span id="asModalElapsedDisplay" class="font-extrabold text-emerald-700 text-base">${elapsedText}</span>
+            </div>`;
+        }
+        return fieldHtml;
+      };
+
       return `
         <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-end md:items-center justify-center z-40 overflow-y-auto">
           <form id="asRecordForm" onsubmit="saveRecord(event)" class="bg-white w-full max-w-2xl rounded-t-3xl md:rounded-3xl p-5 max-h-[92vh] overflow-y-auto space-y-4 shadow-2xl">
@@ -2060,71 +2164,71 @@
 
             ${r.id ? `<div class="text-xs bg-slate-100 p-2.5 rounded-xl text-slate-600">작성일: <b>${formatDateTime(r.created_at)}</b> (작성자: <b>${r.created_by}</b>) / 최종 수정: <b>${r.updated_by || "-"}</b>${r.updated_at && r.updated_by ? ` (${formatDateTime(r.updated_at)})` : ""}</div>` : ""}
 
-            <div class="grid grid-cols-2 gap-3 text-sm">
-              ${sysCols.map(c => {
-                let val = r[c.field_key] ?? "";
-                if (!r.id && c.field_key === "receipt_date") val = today;
-                if (!r.id && c.field_key === "status") val = "접수";
-                if (!r.id && c.field_key === "urgency") val = defaultUrgency;
-                if (!r.id && c.field_key === "receipt_channel") val = "전화";
-                if (!r.id && c.field_key === "replacement_type") val = "해당없음";
-                const modalLabel = AS_MODAL_LABEL_OVERRIDES[c.field_key] || c.field_label;
-                const fieldHtml = renderDynamicInput(c, val, false, modalLabel, { sidoVal: curSido });
-                if (c.field_key === "completed_date") {
-                  return fieldHtml + `
-                    <div class="col-span-2 bg-emerald-50/80 border border-emerald-200/80 rounded-2xl px-3.5 py-2.5 flex justify-between items-center text-xs sm:text-sm">
-                      <span class="font-bold text-emerald-900">⏱️ 소요일 (접수일 ~ 완료 일자 자동 계산)</span>
-                      <span id="asModalElapsedDisplay" class="font-extrabold text-emerald-700 text-base">${elapsedText}</span>
-                    </div>`;
-                }
-                return fieldHtml;
-              }).join("")}
-            </div>
-
-            ${customCols.length > 0 ? `
-              <div class="border-t border-slate-200 pt-3 grid grid-cols-2 gap-3 text-sm">
-                ${customCols.map(c => {
-                  const val = (r.custom_fields && r.custom_fields[c.field_key]) || "";
-                  return renderDynamicInput(c, val, false);
-                }).join("")}
-              </div>` : ""}
-
-            <div class="bg-blue-50/80 border border-blue-200 p-3.5 rounded-2xl space-y-3 text-sm">
-              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <div>
-                  <label class="block font-bold text-xs text-blue-900 mb-1">출장비 구분</label>
-                  <select id="inpPaymentType" name="payment_type" ${disAttr} onchange="calcModalTotal()" class="w-full border border-blue-200 rounded-xl px-2 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 font-bold">
-                    <option value="" ${payType===""?"selected":""}>선택</option>
-                    <option value="현금" ${payType==="현금"?"selected":""}>현금</option>
-                    <option value="세금계산서" ${payType==="세금계산서"?"selected":""}>세금계산서</option>
-                    <option value="무상" ${payType==="무상"?"selected":""}>무상</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="block font-bold text-xs text-slate-700 mb-1">출장비 (원)</label>
-                  <input id="inpRepairCost" type="number" name="repair_cost" value="${repair}" ${disAttr} oninput="calcModalTotal()" class="w-full border border-slate-300 rounded-xl px-2.5 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600" />
-                </div>
-                <div>
-                  <label class="block font-bold text-xs text-slate-700 mb-1">부품비 (원)</label>
-                  <input id="inpPartsCost" type="number" name="parts_cost" value="${parts}" ${disAttr} oninput="calcModalTotal()" class="w-full border border-slate-300 rounded-xl px-2.5 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600" />
-                </div>
-                <div>
-                  <label class="block font-bold text-xs text-indigo-900 mb-1">부가세 (자동)</label>
-                  <input id="inpVatCost" type="text" value="${vat.toLocaleString()}원" readonly tabindex="-1" class="w-full border border-blue-200 rounded-xl px-2.5 py-2 bg-blue-100/70 text-indigo-900 font-bold text-right cursor-not-allowed focus:outline-none" />
-                </div>
+            <!-- 1구역: 접수일 ~ 출장 예정일 (하늘색 바탕 섹션) -->
+            <div class="bg-sky-50/80 border border-sky-200/90 rounded-2xl p-3.5 sm:p-4 space-y-3">
+              <div class="flex items-center justify-between border-b border-sky-200/80 pb-2">
+                <span class="text-xs font-extrabold text-sky-900 tracking-tight">📋 1. 접수 · 상담 및 출장 예약 정보 (접수일 ~ 출장 예정일)</span>
               </div>
-              <div class="flex justify-between items-center border-t border-blue-200 pt-2">
-                <span id="modalSubDisplay" class="text-xs text-blue-800">${subText}</span>
-                <div class="text-right">
-                  <span class="text-xs text-slate-600 mr-1">최종 합계</span>
-                  <span id="modalTotalDisplay" class="font-extrabold text-lg text-blue-700">${total.toLocaleString()}원</span>
-                </div>
+              <div class="grid grid-cols-2 gap-3 text-sm">
+                ${section1Cols.map(renderFieldItem).join("")}
               </div>
             </div>
 
-            <div class="text-sm">
-              <label class="block font-bold text-xs text-slate-700 mb-1">추후 개선 사항</label>
-              <textarea name="future_improvement" rows="3" ${disAttr} placeholder="제품·현장 설치·프로그램 등 추후 개선이 필요한 사항을 자유롭게 입력하세요" class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500">${r.future_improvement || ""}</textarea>
+            <!-- 2구역: 방문자 ~ 추후 개선 사항 (에메랄드/민트색 바탕 섹션) -->
+            <div class="bg-emerald-50/75 border border-emerald-200/90 rounded-2xl p-3.5 sm:p-4 space-y-3.5">
+              <div class="flex items-center justify-between border-b border-emerald-200/80 pb-2">
+                <span class="text-xs font-extrabold text-emerald-900 tracking-tight">🛠️ 2. 현장 조치 · 비용 정산 및 개선 사항 (방문자 ~ 추후 개선 사항)</span>
+              </div>
+
+              <div class="grid grid-cols-2 gap-3 text-sm">
+                ${section2Cols.map(renderFieldItem).join("")}
+              </div>
+
+              ${customCols.length > 0 ? `
+                <div class="border-t border-emerald-200/80 pt-3 grid grid-cols-2 gap-3 text-sm">
+                  ${customCols.map(c => {
+                    const val = (r.custom_fields && r.custom_fields[c.field_key]) || "";
+                    return renderDynamicInput(c, val, false);
+                  }).join("")}
+                </div>` : ""}
+
+              <div class="bg-white/95 border border-blue-200 p-3.5 rounded-2xl space-y-3 text-sm shadow-2xs">
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div>
+                    <label class="block font-bold text-xs text-blue-900 mb-1">출장비 구분</label>
+                    <select id="inpPaymentType" name="payment_type" ${disAttr} onchange="calcModalTotal()" class="w-full border border-blue-200 rounded-xl px-2 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 font-bold">
+                      <option value="" ${payType===""?"selected":""}>선택</option>
+                      <option value="현금" ${payType==="현금"?"selected":""}>현금</option>
+                      <option value="세금계산서" ${payType==="세금계산서"?"selected":""}>세금계산서</option>
+                      <option value="무상" ${payType==="무상"?"selected":""}>무상</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block font-bold text-xs text-slate-700 mb-1">출장비 (원)</label>
+                    <input id="inpRepairCost" type="number" name="repair_cost" value="${repair}" ${disAttr} oninput="calcModalTotal()" class="w-full border border-slate-300 rounded-xl px-2.5 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600" />
+                  </div>
+                  <div>
+                    <label class="block font-bold text-xs text-slate-700 mb-1">부품비 (원)</label>
+                    <input id="inpPartsCost" type="number" name="parts_cost" value="${parts}" ${disAttr} oninput="calcModalTotal()" class="w-full border border-slate-300 rounded-xl px-2.5 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600" />
+                  </div>
+                  <div>
+                    <label class="block font-bold text-xs text-indigo-900 mb-1">부가세 (자동)</label>
+                    <input id="inpVatCost" type="text" value="${vat.toLocaleString()}원" readonly tabindex="-1" class="w-full border border-blue-200 rounded-xl px-2.5 py-2 bg-blue-100/70 text-indigo-900 font-bold text-right cursor-not-allowed focus:outline-none" />
+                  </div>
+                </div>
+                <div class="flex justify-between items-center border-t border-blue-100 pt-2">
+                  <span id="modalSubDisplay" class="text-xs text-blue-800">${subText}</span>
+                  <div class="text-right">
+                    <span class="text-xs text-slate-600 mr-1">최종 합계</span>
+                    <span id="modalTotalDisplay" class="font-extrabold text-lg text-blue-700">${total.toLocaleString()}원</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="text-sm">
+                <label class="block font-bold text-xs text-slate-700 mb-1">추후 개선 사항</label>
+                <textarea name="future_improvement" rows="3" ${disAttr} placeholder="제품·현장 설치·프로그램 등 추후 개선이 필요한 사항을 자유롭게 입력하세요" class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500">${r.future_improvement || ""}</textarea>
+              </div>
             </div>
 
             <div class="flex justify-between pt-3 border-t border-slate-200">
