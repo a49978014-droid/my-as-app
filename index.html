@@ -72,7 +72,6 @@
       { key: "model_name", label: "모델명(기대번호)", defaultWidth: 200, minWidth: 110, alignRight: false },
       { key: "symptom_category", label: "증상분류", defaultWidth: 165, minWidth: 100, alignRight: false },
       { key: "symptom_detail", label: "접수시 증상", defaultWidth: 280, minWidth: 120, alignRight: false },
-      { key: "completed_date", label: "완료일자", defaultWidth: 115, minWidth: 95, alignRight: false },
       { key: "repair_note", label: "현장조치", defaultWidth: 300, minWidth: 120, alignRight: false },
       { key: "replaced_parts", label: "교체부품", defaultWidth: 200, minWidth: 100, alignRight: false },
       { key: "special_note", label: "특이사항", defaultWidth: 240, minWidth: 110, alignRight: false },
@@ -537,16 +536,44 @@
       copyText(`${sido} ${sigun} ${detail}`);
     }
 
-    function openCallSheet(record) {
-      const options = [];
-      if (record.phone) options.push({ label: "농가 전화 1", number: record.phone });
-      if (record.phone2) options.push({ label: "농가 전화 2", number: record.phone2 });
-      if (record.dealer_phone) options.push({ label: `대리점 전화${record.dealer_name ? ` (${record.dealer_name})` : ""}`, number: record.dealer_phone });
+    function getRecordPhoneList(record) {
+      if (!record) return [];
+      const list = [];
+      const seen = new Set();
+      const pushPhone = (label, rawNum) => {
+        const formatted = formatKoreanPhone(rawNum);
+        const digits = formatted.replace(/[^0-9]/g, "");
+        if (!digits || seen.has(digits)) return;
+        seen.add(digits);
+        list.push({ label, number: formatted, telHref: `tel:${digits}` });
+      };
+      pushPhone("농가 전화 1", record.phone);
+      pushPhone("농가 전화 2", record.phone2);
+      pushPhone(`대리점 전화${record.dealer_name ? ` (${record.dealer_name})` : ""}`, record.dealer_phone);
+      return list;
+    }
 
+    function openCallSheet(record) {
+      const options = getRecordPhoneList(record);
       if (options.length === 0) {
         return showToast("등록된 전화번호가 없습니다.");
       }
       state.callSheetRecord = record;
+      render();
+    }
+
+    function handleMobilePhoneAction(recordId) {
+      const rec = state.records.find(item => String(item.id) === String(recordId));
+      if (!rec) return showToast("등록된 전화번호가 없습니다.");
+      const phones = getRecordPhoneList(rec);
+      if (phones.length === 0) {
+        return showToast("등록된 전화번호가 없습니다.");
+      }
+      if (phones.length === 1) {
+        window.location.href = phones[0].telHref;
+        return;
+      }
+      state.callSheetRecord = rec;
       render();
     }
 
@@ -1461,9 +1488,6 @@
       if (col.key === "receipt_date") {
         return `<span class="text-slate-600 whitespace-nowrap">${r.receipt_date || "-"}</span>`;
       }
-      if (col.key === "completed_date") {
-        return `<span class="text-slate-600 whitespace-nowrap">${r.completed_date || "-"}</span>`;
-      }
       if (col.key === "customer_name") {
         return `<div class="font-bold text-slate-900 whitespace-normal break-words leading-snug">${r.customer_name || "-"}</div>`;
       }
@@ -1589,14 +1613,16 @@
           </table>
         </div>
 
-        <!-- 모바일 카드 뷰: 12개 추천 순서 + 전체 줄바꿈 표시 -->
+        <!-- 모바일 카드 뷰: 전화번호 통화 버튼/시트 + 주소 복사 + 전체 줄바꿈 표시 -->
         <div class="md:hidden space-y-3">
           ${filtered.map(r => {
             const ug = r.urgency || "보통";
             const baseAddr = `${r.region_sido || ""} ${r.region_sigun || ""} ${r.address_detail || ""}`.replace(/\s+/g, " ").trim();
             const safeBaseAddr = baseAddr.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
             const extras = Array.isArray(r.extra_addresses) ? r.extra_addresses.filter(Boolean) : [];
+            const phones = getRecordPhoneList(r);
             const recJson = JSON.stringify(r).replace(/'/g, "&#39;");
+            const safeId = String(r.id || "").replace(/'/g, "\\'");
             return `
             <div onclick='openForm(${recJson})' class="${getAsCardBorderClass(r)} p-4 rounded-2xl shadow-sm active:scale-[0.99] transition space-y-2.5">
               <div class="flex justify-between items-start gap-2">
@@ -1609,6 +1635,22 @@
                   <span class="text-[11px] font-semibold text-slate-500">접수 ${r.receipt_date || "-"}</span>
                 </div>
               </div>
+
+              ${phones.length > 0 ? `
+                <div onclick="event.stopPropagation()" class="flex items-center justify-between gap-2 bg-emerald-50/85 border border-emerald-200/80 px-3 py-2 rounded-xl">
+                  <div class="min-w-0 flex-1 space-y-0.5">
+                    ${phones.map(p => `
+                      <div class="flex items-center gap-1.5 text-xs">
+                        <span class="text-[11px] font-bold text-emerald-800 shrink-0">${p.label}:</span>
+                        <span class="font-extrabold font-mono text-slate-900 truncate">${p.number}</span>
+                      </div>
+                    `).join("")}
+                  </div>
+                  <button type="button" onclick="handleMobilePhoneAction('${safeId}')" class="shrink-0 bg-emerald-600 active:bg-emerald-700 text-white px-3 py-1.5 rounded-xl text-xs font-extrabold shadow-2xs">
+                    ${phones.length > 1 ? `📞 번호선택 (${phones.length})` : "📞 전화"}
+                  </button>
+                </div>
+              ` : ""}
 
               <div class="flex items-start justify-between gap-2 bg-slate-50/90 border border-slate-200/70 px-2.5 py-1.5 rounded-xl">
                 <span class="flex-1 leading-relaxed text-xs text-slate-700 break-words">📍 ${baseAddr || "농장주소 미입력"}${extras.length > 0 ? ` <span class="text-[11px] text-amber-700 font-bold">(외 +${extras.length}개소)</span>` : ""}</span>
@@ -1869,16 +1911,7 @@
     function renderCallSheetModal() {
       const r = state.callSheetRecord;
       if (!r) return "";
-      const items = [];
-      if (r.phone) {
-        items.push({ title: "농가 전화 1", number: r.phone, icon: "🏡", btnClass: "bg-emerald-600 hover:bg-emerald-700 text-white" });
-      }
-      if (r.phone2) {
-        items.push({ title: "농가 전화 2", number: r.phone2, icon: "📱", btnClass: "bg-teal-600 hover:bg-teal-700 text-white" });
-      }
-      if (r.dealer_phone) {
-        items.push({ title: `대리점 전화${r.dealer_name ? ` (${r.dealer_name})` : ""}`, number: r.dealer_phone, icon: "🏢", btnClass: "bg-indigo-600 hover:bg-indigo-700 text-white" });
-      }
+      const items = getRecordPhoneList(r);
 
       return `
         <div onclick="state.callSheetRecord=null;render()" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-end justify-center p-3 z-50">
@@ -1892,12 +1925,12 @@
             </div>
             <div class="space-y-2">
               ${items.map(it => `
-                <a href="tel:${it.number}" onclick="state.callSheetRecord=null;render()" class="flex items-center justify-between p-3.5 rounded-2xl border border-slate-200 hover:bg-slate-50 active:scale-[0.99] transition">
+                <a href="${it.telHref}" onclick="state.callSheetRecord=null;render()" class="flex items-center justify-between p-3.5 rounded-2xl border border-slate-200 hover:bg-slate-50 active:scale-[0.99] transition">
                   <div>
-                    <div class="text-xs font-bold text-slate-500">${it.icon} ${it.title}</div>
+                    <div class="text-xs font-bold text-slate-500">📞 ${it.label}</div>
                     <div class="text-base font-extrabold font-mono text-slate-900 mt-0.5">${it.number}</div>
                   </div>
-                  <span class="px-3.5 py-2 rounded-xl text-xs font-extrabold shadow-xs ${it.btnClass}">📞 통화하기</span>
+                  <span class="px-3.5 py-2 rounded-xl text-xs font-extrabold shadow-xs bg-emerald-600 hover:bg-emerald-700 text-white">📞 통화하기</span>
                 </a>
               `).join("")}
             </div>
