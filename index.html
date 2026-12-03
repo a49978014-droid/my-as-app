@@ -2278,6 +2278,7 @@
                   <h2 class="font-extrabold text-lg text-slate-900">${r.id ? (editable ? "AS 내역 상세 / 수정" : "AS 내역 상세 조회") : "새 AS 접수 등록"}</h2>
                   ${!editable ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">🔒 읽기 전용</span>` : ""}
                 </div>
+                </div>
                 <p class="text-xs text-slate-500 mt-0.5">${editable ? "필요한 항목만 입력해도 바로 저장할 수 있습니다" : "읽기 전용 권한으로 내용 수정 및 삭제가 제한됩니다"}</p>
               </div>
               <button type="button" onclick="state.modalOpen=false;render()" class="text-slate-400 hover:text-slate-700 text-2xl leading-none px-1">&times;</button>
