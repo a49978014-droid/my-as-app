@@ -1647,7 +1647,7 @@
                     `).join("")}
                   </div>
                   <button type="button" onclick="handleMobilePhoneAction('${safeId}')" class="shrink-0 bg-emerald-600 active:bg-emerald-700 text-white px-3 py-1.5 rounded-xl text-xs font-extrabold shadow-2xs">
-                    ${phones.length > 1 ? `📞 번호선택 (${phones.length})` : "📞 전화"}
+                    ${phones.length > 1 ? `📞 전화 (${phones.length})` : "📞 전화"}
                   </button>
                 </div>
               ` : ""}
@@ -2288,16 +2288,16 @@
 
             <div class="bg-sky-50/80 border border-sky-200/90 rounded-2xl p-3.5 sm:p-4 space-y-3">
               <div class="flex items-center justify-between border-b border-sky-200/80 pb-2">
-                <span class="text-xs font-extrabold text-sky-900 tracking-tight">📋 1. 접수 · 상담 및 출장 예약 정보 (접수일 ~ 출장 예정일)</span>
+                <span class="text-xs font-extrabold text-sky-900 tracking-tight">📋 1. 접수 · 상담 및 출장 예약 정보 </span>
               </div>
               <div class="grid grid-cols-2 gap-3 text-sm">
                 ${section1Cols.map(renderFieldItem).join("")}
               </div>
             </div>
 
-            <div class="bg-emerald-50/75 border border-emerald-200/90 rounded-2xl p-3.5 sm:p-4 space-y-3.5">
+            <div class="bg-rose-50/75 border border-emerald-200/90 rounded-2xl p-3.5 sm:p-4 space-y-3.5">
               <div class="flex items-center justify-between border-b border-emerald-200/80 pb-2">
-                <span class="text-xs font-extrabold text-emerald-900 tracking-tight">🛠️ 2. 현장 조치 · 비용 정산 및 개선 사항 (방문자 ~ 추후 개선 사항)</span>
+                <span class="text-xs font-extrabold text-emerald-900 tracking-tight">🛠️ 2. 현장 조치 정보 </span>
               </div>
 
               <div class="grid grid-cols-2 gap-3 text-sm">
