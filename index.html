@@ -981,6 +981,7 @@
         ...sysCols.map(c => c.field_label),
         "추가 상세주소(2,3...)",
         "소요일",
+        "예상출장비구분", "예상출장비", "예상부가세", "예상합계",
         ...customCols.map(c => c.field_label),
         "출장비구분", "출장비", "부품비", "부가세", "최종합계", "추후 개선 사항", "작성일", "최초작성자", "최종수정자"
       ];
@@ -989,10 +990,18 @@
         const pt = r.payment_type || "";
         const vat = getVatAmount(pt, r.repair_cost, r.parts_cost);
         const extras = Array.isArray(r.extra_addresses) ? r.extra_addresses.filter(Boolean).join(" / ") : "";
+        const expType = r.custom_fields?.expected_travel_payment_type || "";
+        const expCost = parseInt(r.custom_fields?.expected_travel_cost || 0, 10) || 0;
+        const expVat = getVatAmount(expType, expCost, 0);
+        const expTotal = calculateTotal(expType, expCost, 0);
         return [
           ...sysCols.map(c => r[c.field_key] ?? ""),
           extras,
           formatLeadDaysText(r.receipt_date, r.completed_date),
+          expType,
+          expCost,
+          expVat,
+          expTotal,
           ...customCols.map(c => (r.custom_fields && r.custom_fields[c.field_key]) || ""),
           pt,
           r.repair_cost || 0,
@@ -1108,10 +1117,14 @@
       const modelName = f.model_name?.value.trim() || "";
       const cleanExtraAddrs = state.modalExtraAddresses.map(a => String(a || "").trim()).filter(Boolean);
 
-      const customFields = {};
+      const customFields = {
+        ...(state.editingRecord?.custom_fields || {})
+      };
       state.configs.filter(c => !c.is_system).forEach(c => {
         customFields[c.field_key] = f["custom_" + c.field_key]?.value || "";
       });
+      customFields.expected_travel_payment_type = f.expected_travel_payment_type?.value || "";
+      customFields.expected_travel_cost = parseInt(f.expected_travel_cost?.value || 0, 10) || 0;
 
       const symptomCatVal = (document.getElementById("inpSymptomCategory")?.value || f.symptom_category?.value || "").trim();
 
@@ -1425,6 +1438,31 @@
       return "bg-white border border-slate-200/90 border-l-4 border-l-blue-500";
     }
 
+    function calcExpectedTravelTotal() {
+      const payType = document.getElementById("inpExpectedTravelPaymentType")?.value || "";
+      const expCost = parseInt(document.getElementById("inpExpectedTravelCost")?.value || 0, 10) || 0;
+      const vat = getVatAmount(payType, expCost, 0);
+      const total = calculateTotal(payType, expCost, 0);
+
+      const vatEl = document.getElementById("inpExpectedTravelVatCost");
+      const el = document.getElementById("expectedTravelTotalDisplay");
+      const subEl = document.getElementById("expectedTravelSubDisplay");
+
+      if (vatEl) vatEl.value = vat.toLocaleString() + "원";
+      if (el) el.innerText = total.toLocaleString() + "원";
+      if (subEl) {
+        if (payType === "세금계산서") {
+          subEl.innerText = `(예상 공급가 ${expCost.toLocaleString()}원 + 부가세 ${vat.toLocaleString()}원)`;
+        } else if (payType === "무상") {
+          subEl.innerText = `(예상 내부 발생비용 ${expCost.toLocaleString()}원 / 부가세 0원 / 청구 0원)`;
+        } else if (payType === "현금") {
+          subEl.innerText = `(예상 출장비 / 부가세 0원)`;
+        } else {
+          subEl.innerText = `(예상 출장비 / 구분 미선택)`;
+        }
+      }
+    }
+
     function calcModalTotal() {
       const payType = document.getElementById("inpPaymentType")?.value || "";
       const r = parseInt(document.getElementById("inpRepairCost")?.value || 0, 10);
@@ -1594,7 +1632,6 @@
           </div>
         </div>
 
-        <!-- PC 테이블 뷰: 상단 고정 후 아래 목록만 상하/좌우 스크롤 + 전체 폭 채움 -->
         <div class="hidden md:block flex-1 min-h-0 bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-auto table-scroll-container">
           <table class="min-w-full w-max text-sm text-left border-collapse">
             <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 sticky top-0 z-10 shadow-2xs">
@@ -1617,7 +1654,6 @@
           </table>
         </div>
 
-        <!-- 모바일 카드 뷰: 전화번호 통화 버튼/시트 + 주소 복사 + 전체 줄바꿈 표시 -->
         <div class="md:hidden space-y-3">
           ${filtered.map(r => {
             const ug = r.urgency || "보통";
@@ -2244,6 +2280,16 @@
       const elapsedText = formatLeadDaysText(initReceipt, initCompleted);
       const curSido = r.region_sido || "";
 
+      const expPayType = r.custom_fields?.expected_travel_payment_type ?? "";
+      const expCost = parseInt(r.custom_fields?.expected_travel_cost || 0, 10) || 0;
+      const expVat = getVatAmount(expPayType, expCost, 0);
+      const expTotal = calculateTotal(expPayType, expCost, 0);
+
+      let expSubText = "(예상 출장비 / 구분 미선택)";
+      if (expPayType === "세금계산서") expSubText = `(예상 공급가 ${expCost.toLocaleString()}원 + 부가세 ${expVat.toLocaleString()}원)`;
+      if (expPayType === "무상") expSubText = `(예상 내부 발생비용 ${expCost.toLocaleString()}원 / 부가세 0원 / 청구 0원)`;
+      if (expPayType === "현금") expSubText = "(예상 출장비 / 부가세 0원)";
+
       const payType = r.payment_type ?? "";
       const repair = r.repair_cost || 0;
       const parts = r.parts_cost || 0;
@@ -2254,6 +2300,36 @@
       if (payType === "세금계산서") subText = `(공급가 ${(repair+parts).toLocaleString()}원 + 부가세 ${vat.toLocaleString()}원)`;
       if (payType === "무상") subText = `(내부 발생비용 ${(repair+parts).toLocaleString()}원 / 부가세 0원 / 청구 0원)`;
       if (payType === "현금") subText = "(출장비 + 부품비 / 부가세 0원)";
+
+      const expectedTravelBoxHtml = `
+        <div class="col-span-2 bg-white/95 border border-sky-200 p-3.5 rounded-2xl space-y-3 text-sm shadow-2xs">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div>
+              <label class="block font-bold text-xs text-sky-900 mb-1">예상 출장비 구분</label>
+              <select id="inpExpectedTravelPaymentType" name="expected_travel_payment_type" ${disAttr} onchange="calcExpectedTravelTotal()" class="w-full border border-sky-200 rounded-xl px-2 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 font-bold">
+                <option value="" ${expPayType===""?"selected":""}>선택</option>
+                <option value="현금" ${expPayType==="현금"?"selected":""}>현금</option>
+                <option value="세금계산서" ${expPayType==="세금계산서"?"selected":""}>세금계산서</option>
+                <option value="무상" ${expPayType==="무상"?"selected":""}>무상</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-bold text-xs text-slate-700 mb-1">예상 출장비 (원)</label>
+              <input id="inpExpectedTravelCost" type="number" name="expected_travel_cost" value="${expCost}" ${disAttr} oninput="calcExpectedTravelTotal()" class="w-full border border-slate-300 rounded-xl px-2.5 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600" />
+            </div>
+            <div>
+              <label class="block font-bold text-xs text-indigo-900 mb-1">부가세 (자동)</label>
+              <input id="inpExpectedTravelVatCost" type="text" value="${expVat.toLocaleString()}원" readonly tabindex="-1" class="w-full border border-sky-200 rounded-xl px-2.5 py-2 bg-sky-100/70 text-indigo-900 font-bold text-right cursor-not-allowed focus:outline-none" />
+            </div>
+          </div>
+          <div class="flex justify-between items-center border-t border-sky-100 pt-2">
+            <span id="expectedTravelSubDisplay" class="text-xs text-sky-800">${expSubText}</span>
+            <div class="text-right">
+              <span class="text-xs text-slate-600 mr-1">예상 합계</span>
+              <span id="expectedTravelTotalDisplay" class="font-extrabold text-lg text-sky-700">${expTotal.toLocaleString()}원</span>
+            </div>
+          </div>
+        </div>`;
 
       const renderFieldItem = (c) => {
         let val = r[c.field_key] ?? "";
@@ -2270,6 +2346,9 @@
               <span class="font-bold text-emerald-900">⏱️ 소요일 (접수일 ~ 완료 일자 자동 계산)</span>
               <span id="asModalElapsedDisplay" class="font-extrabold text-emerald-700 text-base">${elapsedText}</span>
             </div>`;
+        }
+        if (c.field_key === "visit_date") {
+          return fieldHtml + expectedTravelBoxHtml;
         }
         return fieldHtml;
       };
