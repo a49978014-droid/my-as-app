@@ -60,22 +60,22 @@
 
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     const SAVED_CREDS_KEY = "as_app_saved_creds_v1";
-    const SAVED_COL_WIDTHS_KEY = "koasis_as_col_widths_v1";
+    const SAVED_COL_WIDTHS_KEY = "koasis_as_col_widths_v2";
     let realtimeChannel = null;
 
     const DISPLAY_COLUMNS = [
-      { key: "status", label: "상태", defaultWidth: 105, minWidth: 80, alignRight: false, wrap: false },
-      { key: "urgency", label: "긴급도", defaultWidth: 95, minWidth: 75, alignRight: false, wrap: false },
-      { key: "receipt_date", label: "접수일자", defaultWidth: 115, minWidth: 95, alignRight: false, wrap: false },
-      { key: "customer_name", label: "고객명", defaultWidth: 130, minWidth: 90, alignRight: false, wrap: true },
-      { key: "region_sido", label: "농장주소", defaultWidth: 230, minWidth: 120, alignRight: false, wrap: true },
-      { key: "model_name", label: "모델명(기대번호)", defaultWidth: 185, minWidth: 110, alignRight: false, wrap: true },
-      { key: "symptom_category", label: "증상분류", defaultWidth: 155, minWidth: 100, alignRight: false, wrap: true },
-      { key: "symptom_detail", label: "접수시 증상", defaultWidth: 240, minWidth: 120, alignRight: false, wrap: true },
-      { key: "repair_note", label: "현장조치", defaultWidth: 260, minWidth: 120, alignRight: false, wrap: true },
-      { key: "replaced_parts", label: "교체부품", defaultWidth: 180, minWidth: 100, alignRight: false, wrap: true },
-      { key: "special_note", label: "특이사항", defaultWidth: 220, minWidth: 110, alignRight: false, wrap: true },
-      { key: "future_improvement", label: "추후 개선사항", defaultWidth: 240, minWidth: 110, alignRight: false, wrap: true }
+      { key: "status", label: "상태", defaultWidth: 105, minWidth: 80, alignRight: false },
+      { key: "urgency", label: "긴급도", defaultWidth: 95, minWidth: 75, alignRight: false },
+      { key: "receipt_date", label: "접수일자", defaultWidth: 115, minWidth: 95, alignRight: false },
+      { key: "customer_name", label: "고객명", defaultWidth: 135, minWidth: 90, alignRight: false },
+      { key: "region_sido", label: "농장주소", defaultWidth: 250, minWidth: 120, alignRight: false },
+      { key: "model_name", label: "모델명(기대번호)", defaultWidth: 200, minWidth: 110, alignRight: false },
+      { key: "symptom_category", label: "증상분류", defaultWidth: 165, minWidth: 100, alignRight: false },
+      { key: "symptom_detail", label: "접수시 증상", defaultWidth: 280, minWidth: 120, alignRight: false },
+      { key: "repair_note", label: "현장조치", defaultWidth: 300, minWidth: 120, alignRight: false },
+      { key: "replaced_parts", label: "교체부품", defaultWidth: 200, minWidth: 100, alignRight: false },
+      { key: "special_note", label: "특이사항", defaultWidth: 240, minWidth: 110, alignRight: false },
+      { key: "future_improvement", label: "추후 개선사항", defaultWidth: 250, minWidth: 110, alignRight: false }
     ];
 
     function loadSavedColWidths() {
@@ -126,12 +126,10 @@
         if (thEl) {
           thEl.style.width = `${w}px`;
           thEl.style.minWidth = `${w}px`;
-          thEl.style.maxWidth = `${w}px`;
         }
         document.querySelectorAll(`td[data-col-key="${colKey}"]`).forEach(td => {
           td.style.width = `${w}px`;
           td.style.minWidth = `${w}px`;
-          td.style.maxWidth = `${w}px`;
         });
       };
 
@@ -150,6 +148,7 @@
 
         state.colWidths = { ...(state.colWidths || {}), [colKey]: currentWidth };
         saveColWidthsToStorage(state.colWidths);
+        renderRecordsArea();
       };
 
       window.addEventListener("mousemove", onMouseMove);
@@ -1439,7 +1438,7 @@
         ? (state.sortDir === "asc" ? `<span class="text-blue-600 ml-1">▲</span>` : `<span class="text-blue-600 ml-1">▼</span>`)
         : `<span class="text-gray-300 ml-1">⇅</span>`;
       return `
-        <th data-col-key="${col.key}" style="width:${w}px;min-width:${w}px;max-width:${w}px;" class="relative p-3 select-none border-r border-slate-200/70 last:border-r-0 ${active ? "text-blue-700 bg-blue-50" : "bg-slate-50"}">
+        <th data-col-key="${col.key}" style="width:${w}px;min-width:${w}px;" class="relative p-3 select-none border-r border-slate-200/70 last:border-r-0 ${active ? "text-blue-700 bg-blue-50" : "bg-slate-50"}">
           <div onclick="toggleSort('${col.key}')" class="cursor-pointer hover:text-blue-700 transition pr-2 flex items-center ${col.alignRight ? "justify-end" : "justify-between"}">
             <span class="truncate">${col.label}</span>${icon}
           </div>
@@ -1453,13 +1452,13 @@
       const extraCnt = Array.isArray(r.extra_addresses) ? r.extra_addresses.filter(Boolean).length : 0;
 
       if (col.key === "status") {
-        return `<span class="inline-block px-2.5 py-1 rounded-full text-xs font-bold ${statusBadge(r.status)}">${r.status}</span>`;
+        return `<span class="inline-block px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap ${statusBadge(r.status)}">${r.status}</span>`;
       }
       if (col.key === "urgency") {
-        return `<span class="inline-block px-2 py-0.5 rounded text-xs font-bold ${urgencyBadge(ug)}">${ug}</span>`;
+        return `<span class="inline-block px-2 py-0.5 rounded text-xs font-bold whitespace-nowrap ${urgencyBadge(ug)}">${ug}</span>`;
       }
       if (col.key === "receipt_date") {
-        return `<span class="text-slate-600">${r.receipt_date || "-"}</span>`;
+        return `<span class="text-slate-600 whitespace-nowrap">${r.receipt_date || "-"}</span>`;
       }
       if (col.key === "customer_name") {
         return `<div class="font-bold text-slate-900 whitespace-normal break-words leading-snug">${r.customer_name || "-"}</div>`;
@@ -1517,7 +1516,7 @@
       const hasCustomWidths = Object.keys(state.colWidths || {}).length > 0;
 
       return `
-        <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 px-3.5 py-3 mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div class="shrink-0 bg-white rounded-2xl shadow-sm border border-slate-200/80 px-3.5 py-2.5 mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm">
             <button type="button" onclick="toggleQuickStatusFilter('전체')" class="px-3 py-1.5 rounded-xl font-bold border transition ${isAllActive ? "bg-slate-800 text-white border-slate-800 shadow-sm" : "bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200"}">
               ${state.showClosedAs ? "전체" : "진행전체"} <b>${state.showClosedAs ? baseFiltered.length : activeTotalCnt}</b>건
@@ -1547,7 +1546,7 @@
           </div>
         </div>
 
-        <div class="text-xs text-slate-500 mb-2 px-1 flex flex-wrap justify-between items-center gap-2">
+        <div class="shrink-0 text-xs text-slate-500 mb-2 px-1 flex flex-wrap justify-between items-center gap-2">
           <div>
             현재 목록 <b class="text-slate-800">${filtered.length}</b>건 표시 중
             ${!canModifyContent() ? `<span class="text-amber-700 font-bold ml-1">(🔒 읽기 전용 계정 · 조회만 가능)</span>` : ""}
@@ -1563,9 +1562,9 @@
           </div>
         </div>
 
-        <!-- PC 테이블 뷰: 엑셀식 열 너비 조절 + 여러 줄 줄바꿈 -->
-        <div class="hidden md:block bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-auto max-h-[calc(100vh-220px)] table-scroll-container">
-          <table class="w-full text-sm text-left border-collapse table-fixed">
+        <!-- PC 테이블 뷰: 상단 고정 후 아래 목록만 상하/좌우 스크롤 + 전체 폭 채움 -->
+        <div class="hidden md:block flex-1 min-h-0 bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-auto table-scroll-container">
+          <table class="min-w-full w-max text-sm text-left border-collapse">
             <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 sticky top-0 z-10 shadow-2xs">
               <tr>
                 ${DISPLAY_COLUMNS.map(renderResizableSortTh).join("")}
@@ -1578,7 +1577,7 @@
                 <tr onclick='openForm(${recJson})' class="hover:bg-blue-50/70 cursor-pointer transition">
                   ${DISPLAY_COLUMNS.map(col => {
                     const w = getColWidth(col);
-                    return `<td data-col-key="${col.key}" style="width:${w}px;min-width:${w}px;max-width:${w}px;" class="p-3 border-r border-slate-100 last:border-r-0">${renderResizableCellContent(col, r)}</td>`;
+                    return `<td data-col-key="${col.key}" style="width:${w}px;min-width:${w}px;" class="p-3 border-r border-slate-100 last:border-r-0">${renderResizableCellContent(col, r)}</td>`;
                   }).join("")}
                 </tr>`;
               }).join("")}
@@ -1682,8 +1681,8 @@
       const editable = canModifyContent();
 
       const headerHtml = `
-        <header class="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white sticky top-0 z-20 shadow-md">
-          <div class="max-w-7xl mx-auto px-3.5 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2.5">
+        <header class="shrink-0 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white sticky top-0 z-20 shadow-md">
+          <div class="w-full px-3.5 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
             <div class="flex items-center gap-2.5 flex-wrap">
               <div class="flex items-center gap-2 mr-1">
                 <span class="w-7 h-7 rounded-lg bg-gradient-to-br from-emerald-400 to-teal-500 text-slate-950 font-black flex items-center justify-center text-sm shadow-xs">K</span>
@@ -1729,8 +1728,8 @@
         : (state.statusFilters.length === 1 ? state.statusFilters[0] : "__MULTI__");
 
       const mainHtml = `
-        <main class="max-w-7xl mx-auto p-3.5 sm:p-4 pb-24 md:pb-6">
-          <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200/80 mb-3 space-y-2.5">
+        <main class="w-full px-3.5 sm:px-5 pt-3 pb-24 md:pb-4 flex-1 min-h-0 flex flex-col">
+          <div class="shrink-0 bg-white p-3 rounded-2xl shadow-sm border border-slate-200/80 mb-2.5 space-y-2">
             <div class="flex gap-2 items-center">
               <input id="searchInput" type="text" value="${state.search}" oninput="handleSearchInput(this.value)" placeholder="고객명, 농장주소, 모델, 기대번호, 증상, 현장조치, 교체부품, 특이사항, 개선사항 검색..." class="flex-1 border border-slate-300 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
               <button id="resetFilterBtn" onclick="resetFilters()" style="display:${hasAnyActiveFilter() ? "inline-flex" : "none"}" class="shrink-0 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold">초기화</button>
@@ -1753,20 +1752,20 @@
             </div>
 
             <div class="grid grid-cols-2 md:flex md:flex-wrap gap-2">
-              <select onchange="if(this.value!=='__MULTI__') setSingleStatusDropdown(this.value)" class="border border-slate-300 rounded-xl px-2.5 py-2 text-sm bg-white">
+              <select onchange="if(this.value!=='__MULTI__') setSingleStatusDropdown(this.value)" class="border border-slate-300 rounded-xl px-2.5 py-1.5 text-sm bg-white">
                 <option value="전체" ${asDropdownStatusVal==="전체"?"selected":""}>상태: 전체</option>
                 ${asDropdownStatusVal==="__MULTI__" ? `<option value="__MULTI__" selected>상태: ${state.statusFilters.length}개 선택됨</option>` : ""}
                 ${statusOpts.map(o => `<option value="${o}" ${asDropdownStatusVal===o?"selected":""}>${o}</option>`).join("")}
               </select>
-              <select onchange="state.sidoFilter=this.value;render()" class="border border-slate-300 rounded-xl px-2.5 py-2 text-sm bg-white">
+              <select onchange="state.sidoFilter=this.value;render()" class="border border-slate-300 rounded-xl px-2.5 py-1.5 text-sm bg-white">
                 <option value="전체" ${state.sidoFilter==="전체"?"selected":""}>지역: 전체</option>
                 ${sidoOpts.map(s => `<option value="${s}" ${state.sidoFilter===s?"selected":""}>${s}</option>`).join("")}
               </select>
-              <select onchange="state.modelFilter=this.value;render()" class="border border-slate-300 rounded-xl px-2.5 py-2 text-sm bg-white">
+              <select onchange="state.modelFilter=this.value;render()" class="border border-slate-300 rounded-xl px-2.5 py-1.5 text-sm bg-white">
                 <option value="전체" ${state.modelFilter==="전체"?"selected":""}>모델명: 전체</option>
                 ${modelOpts.map(m => `<option value="${m}" ${state.modelFilter===m?"selected":""}>${m}</option>`).join("")}
               </select>
-              <select onchange="state.visitorFilter=this.value;render()" class="border border-slate-300 rounded-xl px-2.5 py-2 text-sm bg-white">
+              <select onchange="state.visitorFilter=this.value;render()" class="border border-slate-300 rounded-xl px-2.5 py-1.5 text-sm bg-white">
                 <option value="전체" ${state.visitorFilter==="전체"?"selected":""}>방문자: 전체</option>
                 ${visitorOpts.map(v => `<option value="${v}" ${state.visitorFilter===v?"selected":""}>${v}</option>`).join("")}
               </select>
@@ -1781,15 +1780,17 @@
             </div>
           </div>
 
-          <div id="recordsArea">${buildRecordsHtml()}</div>
+          <div id="recordsArea" class="flex-1 min-h-0 flex flex-col">${buildRecordsHtml()}</div>
         </main>
 
         ${editable ? `<button onclick="openForm()" class="md:hidden fixed bottom-5 right-5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-5 py-3.5 rounded-full shadow-xl font-extrabold text-sm z-20 active:scale-95 transition">+ AS 접수</button>` : ""}
       `;
 
       app.innerHTML = `
-        ${headerHtml}
-        ${mainHtml}
+        <div class="min-h-screen md:h-screen md:flex md:flex-col md:overflow-hidden">
+          ${headerHtml}
+          ${mainHtml}
+        </div>
 
         ${state.modalOpen ? renderFormModal() : ""}
         ${state.configModalOpen && editable ? renderConfigModal() : ""}
