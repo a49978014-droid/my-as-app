@@ -72,6 +72,7 @@
       { key: "model_name", label: "모델명(기대번호)", defaultWidth: 200, minWidth: 110, alignRight: false },
       { key: "symptom_category", label: "증상분류", defaultWidth: 165, minWidth: 100, alignRight: false },
       { key: "symptom_detail", label: "접수시 증상", defaultWidth: 280, minWidth: 120, alignRight: false },
+      { key: "completed_date", label: "완료일자", defaultWidth: 115, minWidth: 95, alignRight: false },
       { key: "repair_note", label: "현장조치", defaultWidth: 300, minWidth: 120, alignRight: false },
       { key: "replaced_parts", label: "교체부품", defaultWidth: 200, minWidth: 100, alignRight: false },
       { key: "special_note", label: "특이사항", defaultWidth: 240, minWidth: 110, alignRight: false },
@@ -1459,6 +1460,9 @@
       }
       if (col.key === "receipt_date") {
         return `<span class="text-slate-600 whitespace-nowrap">${r.receipt_date || "-"}</span>`;
+      }
+      if (col.key === "completed_date") {
+        return `<span class="text-slate-600 whitespace-nowrap">${r.completed_date || "-"}</span>`;
       }
       if (col.key === "customer_name") {
         return `<div class="font-bold text-slate-900 whitespace-normal break-words leading-snug">${r.customer_name || "-"}</div>`;
