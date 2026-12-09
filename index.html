@@ -2410,7 +2410,7 @@
         const fieldHtml = renderDynamicInput(c, val, false, modalLabel, { sidoVal: curSido, skipName });
         if (c.field_key === "completed_date") {
           return fieldHtml + `
-            <div class="col-span-2 bg-white/95 border border-emerald-200 rounded-2xl px-3.5 py-2.5 flex justify-between items-center text-xs sm:text-sm">
+            <div class="bg-white/95 border border-emerald-200 rounded-2xl px-3.5 py-2.5 flex justify-between items-center text-xs sm:text-sm">
               <span class="font-bold text-emerald-900">⏱️ 소요일 </span>
               <span id="asModalElapsedDisplay" class="font-extrabold text-emerald-700 text-base">${elapsedText}</span>
             </div>`;
