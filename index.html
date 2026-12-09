@@ -263,7 +263,8 @@
       pwModalOpen: false,
       exportModalOpen: false,
       editingRecord: null,
-      isSyncing: false
+      isSyncing: false,
+      isSaving: false
     };
 
     const SYSTEM_KEYS = [
@@ -282,7 +283,7 @@
     ];
 
     const AS_MODAL_SECTION2_KEYS = [
-      "visitor", "completed_date", "repair_note", "replaced_parts", "replacement_type"
+      "status", "visitor", "completed_date", "repair_note", "replaced_parts", "replacement_type"
     ];
 
     const AS_MODAL_LABEL_OVERRIDES = {
@@ -322,6 +323,14 @@
       "보통": 2, "일반": 2,
       "낮음": 1
     };
+
+    function syncModalStatus(val) {
+      document.querySelectorAll(".js-modal-status-select").forEach(sel => {
+        if (sel.value !== val) {
+          sel.value = val;
+        }
+      });
+    }
 
     function resolveRoleLevel(prof) {
       if (!prof) return "user";
@@ -898,9 +907,18 @@
       if (!record && !canModifyContent()) {
         return showToast("⛔ 읽기 전용 계정은 새 내역을 등록할 수 없습니다.");
       }
-      state.editingRecord = record;
+      state.editingRecord = record ? { ...record } : null;
       state.modalExtraAddresses = Array.isArray(record?.extra_addresses) ? [...record.extra_addresses] : [];
+      state.isSaving = false;
       state.modalOpen = true;
+      render();
+    }
+
+    function closeFormModal() {
+      if (state.isSaving) return;
+      state.modalOpen = false;
+      state.editingRecord = null;
+      state.modalExtraAddresses = [];
       render();
     }
 
@@ -1107,90 +1125,129 @@
       if (!canModifyContent()) {
         return alert("⛔ 읽기 전용 계정은 내용을 등록하거나 수정할 수 없습니다.");
       }
+      if (state.isSaving) return;
+
       const f = e.target;
-      syncExtraAddressesFromDom();
+      const targetRecordId = String(state.editingRecord?.id || f.dataset.recordId || "").trim();
+      const isEditMode = f.dataset.mode === "edit" || Boolean(targetRecordId);
 
-      const customerName = f.customer_name?.value.trim() || "";
-      const receiptDate = f.receipt_date?.value || null;
-      const phoneVal = formatKoreanPhone(f.phone?.value.trim() || "");
-      const phone2Val = formatKoreanPhone(f.phone2?.value.trim() || "");
-      const modelName = f.model_name?.value.trim() || "";
-      const cleanExtraAddrs = state.modalExtraAddresses.map(a => String(a || "").trim()).filter(Boolean);
-
-      const customFields = {
-        ...(state.editingRecord?.custom_fields || {})
-      };
-      state.configs.filter(c => !c.is_system).forEach(c => {
-        customFields[c.field_key] = f["custom_" + c.field_key]?.value || "";
-      });
-      customFields.expected_travel_payment_type = f.expected_travel_payment_type?.value || "";
-      customFields.expected_travel_cost = parseInt(f.expected_travel_cost?.value || 0, 10) || 0;
-
-      const symptomCatVal = (document.getElementById("inpSymptomCategory")?.value || f.symptom_category?.value || "").trim();
-
-      const payload = {
-        customer_name: customerName,
-        receipt_date: receiptDate,
-        status: f.status?.value || "접수",
-        urgency: f.urgency?.value || "보통",
-        visit_date: f.visit_date?.value || null,
-        region_sido: f.region_sido?.value || "",
-        region_sigun: f.region_sigun?.value.trim() || "",
-        address_detail: f.address_detail?.value.trim() || "",
-        extra_addresses: cleanExtraAddrs,
-        phone: phoneVal,
-        phone2: phone2Val,
-        model_name: modelName,
-        symptom_category: symptomCatVal,
-        symptom_detail: f.symptom_detail?.value.trim() || "",
-        phone_action: f.phone_action?.value.trim() || "",
-        special_note: f.special_note?.value.trim() || "",
-        receipt_channel: f.receipt_channel?.value || "",
-        serial_number: f.serial_number?.value.trim() || "",
-        completed_date: f.completed_date?.value || null,
-        visitor: f.visitor?.value.trim() || "",
-        repair_note: f.repair_note?.value.trim() || "",
-        replaced_parts: f.replaced_parts?.value.trim() || "",
-        replacement_type: f.replacement_type?.value || "",
-        dealer_name: f.dealer_name?.value.trim() || "",
-        dealer_phone: formatKoreanPhone(f.dealer_phone?.value.trim() || ""),
-        payment_type: f.payment_type?.value || "",
-        repair_cost: parseInt(f.repair_cost?.value || 0, 10),
-        parts_cost: parseInt(f.parts_cost?.value || 0, 10),
-        future_improvement: f.future_improvement?.value.trim() || "",
-        custom_fields: customFields,
-        updated_by: state.username,
-        updated_at: new Date().toISOString()
-      };
-
-      if (state.editingRecord && state.editingRecord.id) {
-        const { error } = await sb.from("as_records").update(payload).eq("id", state.editingRecord.id);
-        if (error) return alert("수정 오류: " + error.message);
-      } else {
-        payload.created_by = state.username;
-        const { error } = await sb.from("as_records").insert([payload]);
-        if (error) return alert("등록 오류: " + error.message);
+      if (isEditMode && !targetRecordId) {
+        return alert("⚠️ 수정 대상 내역 ID를 확인할 수 없어 중복 등록을 방지했습니다. 창을 닫고 다시 열어주세요.");
       }
 
-      state.modalOpen = false;
-      state.editingRecord = null;
-      state.modalExtraAddresses = [];
-      await loadAllData();
-      render();
-      showToast("✅ 저장되었습니다");
+      state.isSaving = true;
+      const submitBtn = document.getElementById("asModalSubmitBtn");
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerText = "저장 중...";
+      }
+
+      try {
+        syncExtraAddressesFromDom();
+
+        const customerName = f.customer_name?.value.trim() || "";
+        const receiptDate = f.receipt_date?.value || null;
+        const phoneVal = formatKoreanPhone(f.phone?.value.trim() || "");
+        const phone2Val = formatKoreanPhone(f.phone2?.value.trim() || "");
+        const modelName = f.model_name?.value.trim() || "";
+        const cleanExtraAddrs = state.modalExtraAddresses.map(a => String(a || "").trim()).filter(Boolean);
+
+        const customFields = {
+          ...(state.editingRecord?.custom_fields || {})
+        };
+        state.configs.filter(c => !c.is_system).forEach(c => {
+          customFields[c.field_key] = f["custom_" + c.field_key]?.value || "";
+        });
+        customFields.expected_travel_payment_type = f.expected_travel_payment_type?.value || "";
+        customFields.expected_travel_cost = parseInt(f.expected_travel_cost?.value || 0, 10) || 0;
+
+        const symptomCatVal = (document.getElementById("inpSymptomCategory")?.value || f.symptom_category?.value || "").trim();
+        const statusSelectEl = f.querySelector(".js-modal-status-select");
+        const statusVal = statusSelectEl ? statusSelectEl.value : "접수";
+
+        const payload = {
+          customer_name: customerName,
+          receipt_date: receiptDate,
+          status: statusVal || "접수",
+          urgency: f.urgency?.value || "보통",
+          visit_date: f.visit_date?.value || null,
+          region_sido: f.region_sido?.value || "",
+          region_sigun: f.region_sigun?.value.trim() || "",
+          address_detail: f.address_detail?.value.trim() || "",
+          extra_addresses: cleanExtraAddrs,
+          phone: phoneVal,
+          phone2: phone2Val,
+          model_name: modelName,
+          symptom_category: symptomCatVal,
+          symptom_detail: f.symptom_detail?.value.trim() || "",
+          phone_action: f.phone_action?.value.trim() || "",
+          special_note: f.special_note?.value.trim() || "",
+          receipt_channel: f.receipt_channel?.value || "",
+          serial_number: f.serial_number?.value.trim() || "",
+          completed_date: f.completed_date?.value || null,
+          visitor: f.visitor?.value.trim() || "",
+          repair_note: f.repair_note?.value.trim() || "",
+          replaced_parts: f.replaced_parts?.value.trim() || "",
+          replacement_type: f.replacement_type?.value || "",
+          dealer_name: f.dealer_name?.value.trim() || "",
+          dealer_phone: formatKoreanPhone(f.dealer_phone?.value.trim() || ""),
+          payment_type: f.payment_type?.value || "",
+          repair_cost: parseInt(f.repair_cost?.value || 0, 10),
+          parts_cost: parseInt(f.parts_cost?.value || 0, 10),
+          future_improvement: f.future_improvement?.value.trim() || "",
+          custom_fields: customFields,
+          updated_by: state.username,
+          updated_at: new Date().toISOString()
+        };
+
+        if (isEditMode) {
+          const { error } = await sb.from("as_records").update(payload).eq("id", targetRecordId);
+          if (error) {
+            alert("수정 오류: " + error.message);
+            return;
+          }
+        } else {
+          payload.created_by = state.username;
+          const { error } = await sb.from("as_records").insert([payload]);
+          if (error) {
+            alert("등록 오류: " + error.message);
+            return;
+          }
+        }
+
+        state.modalOpen = false;
+        state.editingRecord = null;
+        state.modalExtraAddresses = [];
+        await loadAllData();
+        render();
+        showToast("✅ 저장되었습니다");
+      } finally {
+        state.isSaving = false;
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerText = "저장하기";
+        }
+      }
     }
 
     async function deleteRecord(id) {
       if (!canModifyContent()) {
         return alert("⛔ 읽기 전용 계정은 삭제할 수 없습니다.");
       }
+      if (state.isSaving) return;
       if (!confirm("정말 이 AS 내역을 삭제할까요?")) return;
-      await sb.from("as_records").delete().eq("id", id);
-      state.modalOpen = false;
-      state.editingRecord = null;
-      await loadAllData();
-      render();
-      showToast("🗑️ 삭제되었습니다");
+      state.isSaving = true;
+      try {
+        await sb.from("as_records").delete().eq("id", id);
+        state.modalOpen = false;
+        state.editingRecord = null;
+        state.modalExtraAddresses = [];
+        await loadAllData();
+        render();
+        showToast("🗑️ 삭제되었습니다");
+      } finally {
+        state.isSaving = false;
+      }
     }
 
     async function addNewField(e) {
@@ -2185,7 +2242,18 @@
 
       let inputHtml = "";
 
-      if (cfg.field_key === "region_sido") {
+      if (cfg.field_key === "status") {
+        const opts = (cfg.options && cfg.options.length > 0)
+          ? cfg.options
+          : ["접수","처리중","부품대기","타업체 수리 요청","프로그램 수정 대기","처리완료","보류"];
+        const namePart = extraContext.skipName ? "" : `name="${nameAttr}"`;
+        inputHtml = `
+          <select ${namePart} onchange="syncModalStatus(this.value)" ${reqAttr} ${disAttr} class="js-modal-status-select w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="">선택</option>
+            ${opts.map(o => `<option value="${o}" ${val === o ? "selected" : ""}>${o}</option>`).join("")}
+            ${val && !opts.includes(val) ? `<option value="${val}" selected>${val}</option>` : ""}
+          </select>`;
+      } else if (cfg.field_key === "region_sido") {
         const opts = (cfg.options && cfg.options.length > 0) ? cfg.options : Object.keys(KOREA_REGIONS);
         inputHtml = `
           <select name="${nameAttr}" onchange="updateSigunSelectOptions(this.value)" ${reqAttr} ${disAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500">
@@ -2331,7 +2399,7 @@
           </div>
         </div>`;
 
-      const renderFieldItem = (c) => {
+      const renderFieldItem = (c, skipName = false) => {
         let val = r[c.field_key] ?? "";
         if (!r.id && c.field_key === "receipt_date") val = today;
         if (!r.id && c.field_key === "status") val = "접수";
@@ -2339,7 +2407,7 @@
         if (!r.id && c.field_key === "receipt_channel") val = "전화";
         if (!r.id && c.field_key === "replacement_type") val = "해당없음";
         const modalLabel = AS_MODAL_LABEL_OVERRIDES[c.field_key] || c.field_label;
-        const fieldHtml = renderDynamicInput(c, val, false, modalLabel, { sidoVal: curSido });
+        const fieldHtml = renderDynamicInput(c, val, false, modalLabel, { sidoVal: curSido, skipName });
         if (c.field_key === "completed_date") {
           return fieldHtml + `
             <div class="col-span-2 bg-white/95 border border-emerald-200 rounded-2xl px-3.5 py-2.5 flex justify-between items-center text-xs sm:text-sm">
@@ -2355,7 +2423,7 @@
 
       return `
         <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-end md:items-center justify-center z-40 overflow-y-auto">
-          <form id="asRecordForm" onsubmit="saveRecord(event)" class="bg-white w-full max-w-2xl rounded-t-3xl md:rounded-3xl px-5 pb-5 pt-0 max-h-[92vh] overflow-y-auto space-y-4 shadow-2xl">
+          <form id="asRecordForm" data-mode="${r.id ? "edit" : "create"}" data-record-id="${r.id || ""}" onsubmit="saveRecord(event)" class="bg-white w-full max-w-2xl rounded-t-3xl md:rounded-3xl px-5 pb-5 pt-0 max-h-[92vh] overflow-y-auto space-y-4 shadow-2xl">
             <div class="flex justify-between items-center border-b border-slate-200 pt-5 pb-3 sticky top-0 bg-white z-10 flex-wrap">
               <div>
                 <div class="flex items-center gap-2">
@@ -2364,7 +2432,7 @@
                 </div>
                 <p class="text-xs text-slate-500 mt-0.5">${editable ? "필요한 항목만 입력해도 바로 저장할 수 있습니다" : "읽기 전용 권한으로 내용 수정 및 삭제가 제한됩니다"}</p>
               </div>
-              <button type="button" onclick="state.modalOpen=false;render()" class="text-slate-400 hover:text-slate-700 text-2xl leading-none px-1">&times;</button>
+              <button type="button" onclick="closeFormModal()" class="text-slate-400 hover:text-slate-700 text-2xl leading-none px-1">&times;</button>
               ${r.id ? `<div class="w-full mt-2 text-xs bg-slate-100 px-2.5 py-1.5 rounded-xl text-slate-600">작성일: <b>${formatDateTime(r.created_at)}</b> (작성자: <b>${r.created_by}</b>) / 최종 수정: <b>${r.updated_by || "-"}</b>${r.updated_at && r.updated_by ? ` (${formatDateTime(r.updated_at)})` : ""}</div>` : ""}
             </div>
 
@@ -2373,7 +2441,7 @@
                 <span class="text-xs font-extrabold text-sky-900 tracking-tight">📋 1. 접수 · 상담 및 출장 예약 정보 </span>
               </div>
               <div class="grid grid-cols-2 gap-3 text-sm">
-                ${section1Cols.map(renderFieldItem).join("")}
+                ${section1Cols.map(c => renderFieldItem(c, false)).join("")}
               </div>
             </div>
 
@@ -2383,7 +2451,7 @@
               </div>
 
               <div class="grid grid-cols-2 gap-3 text-sm">
-                ${section2Cols.map(renderFieldItem).join("")}
+                ${section2Cols.map(c => renderFieldItem(c, c.field_key === "status")).join("")}
               </div>
 
               ${customCols.length > 0 ? `
@@ -2436,8 +2504,8 @@
             <div class="flex justify-between pt-3 border-t border-slate-200">
               ${(r.id && editable) ? `<button type="button" onclick="deleteRecord('${r.id}')" class="px-4 py-2.5 text-red-600 bg-red-50 hover:bg-red-100 rounded-xl text-sm font-bold">삭제</button>` : `<div></div>`}
               <div class="flex gap-2">
-                <button type="button" onclick="state.modalOpen=false;render()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-sm font-bold">${editable ? "취소" : "닫기"}</button>
-                ${editable ? `<button type="submit" class="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-extrabold shadow-sm">저장하기</button>` : ""}
+                <button type="button" onclick="closeFormModal()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-sm font-bold">${editable ? "취소" : "닫기"}</button>
+                ${editable ? `<button id="asModalSubmitBtn" type="submit" class="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white rounded-xl text-sm font-extrabold shadow-sm">저장하기</button>` : ""}
               </div>
             </div>
           </form>
