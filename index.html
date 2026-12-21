@@ -401,11 +401,13 @@
       return String(st || "").replace(/\s+/g, "");
     }
 
-    function isAutoHiddenStatus(st) {
-      const norm = normalizeStatus(st);
-      return norm === "처리완료" || norm === "접수취소";
-    }
-
+   function isAutoHiddenStatus(st) {
+  const norm = normalizeStatus(st);
+  if (norm.includes("미완료") || norm.includes("완료전") || norm.includes("취소불가")) {
+    return false;
+  }
+  return norm.includes("완료") || norm.includes("취소");
+}
     function formatDateTime(isoStr) {
       if (!isoStr) return "";
       const d = new Date(isoStr);
