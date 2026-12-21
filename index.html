@@ -156,6 +156,8 @@
       window.addEventListener("mouseup", onMouseUp);
     }
 
+    const PRIORITY_SIDO = ["서울", "경기", "인천"];
+
     const KOREA_REGIONS = {
       "서울": ["강남구","강동구","강북구","강서구","관악구","광진구","구로구","금천구","노원구","도봉구","동대문구","동작구","마포구","서대문구","서초구","성동구","성북구","송파구","양천구","영등포구","용산구","은평구","종로구","중구","중랑구"],
       "경기": ["수원시","성남시","고양시","용인시","부천시","안산시","안양시","남양주시","화성시","평택시","의정부시","시흥시","파주시","광명시","김포시","군포시","광주시","이천시","양주시","오산시","구리시","안성시","포천시","의왕시","하남시","여주시","양평군","동두천시","과천시","가평군","연천군"],
@@ -176,28 +178,48 @@
       "제주": ["제주시","서귀포시"]
     };
 
+    function sortSidoList(list) {
+      const unique = Array.from(new Set((list || []).map(s => String(s || "").trim()).filter(Boolean)));
+      const priority = [];
+      const rest = [];
+      unique.forEach(item => {
+        const idx = PRIORITY_SIDO.indexOf(item);
+        if (idx !== -1) priority.push({ item, idx });
+        else rest.push(item);
+      });
+      priority.sort((a, b) => a.idx - b.idx);
+      rest.sort((a, b) => a.localeCompare(b, "ko"));
+      return [...priority.map(p => p.item), ...rest];
+    }
+
+    function getSortedSidoOptions() {
+      const cfgOpts = getCfg("region_sido")?.options || [];
+      return sortSidoList([...Object.keys(KOREA_REGIONS), ...cfgOpts]);
+    }
+
     function getSigunOptionsForSido(sido) {
       const clean = String(sido || "").trim();
-      if (!clean) return [];
-      if (KOREA_REGIONS[clean]) return KOREA_REGIONS[clean];
-      if (clean.startsWith("서울")) return KOREA_REGIONS["서울"];
-      if (clean.startsWith("경기")) return KOREA_REGIONS["경기"];
-      if (clean.startsWith("인천")) return KOREA_REGIONS["인천"];
-      if (clean.startsWith("강원")) return KOREA_REGIONS["강원"];
-      if (clean.startsWith("충청북") || clean === "충북") return KOREA_REGIONS["충북"];
-      if (clean.startsWith("충청남") || clean === "충남") return KOREA_REGIONS["충남"];
-      if (clean.startsWith("대전")) return KOREA_REGIONS["대전"];
-      if (clean.startsWith("세종")) return KOREA_REGIONS["세종"];
-      if (clean.startsWith("전라북") || clean === "전북") return KOREA_REGIONS["전북"];
-      if (clean.startsWith("전라남") || clean === "전남") return KOREA_REGIONS["전남"];
-      if (clean.startsWith("광주")) return KOREA_REGIONS["광주"];
-      if (clean.startsWith("경상북") || clean === "경북") return KOREA_REGIONS["경북"];
-      if (clean.startsWith("경상남") || clean === "경남") return KOREA_REGIONS["경남"];
-      if (clean.startsWith("대구")) return KOREA_REGIONS["대구"];
-      if (clean.startsWith("울산")) return KOREA_REGIONS["울산"];
-      if (clean.startsWith("부산")) return KOREA_REGIONS["부산"];
-      if (clean.startsWith("제주")) return KOREA_REGIONS["제주"];
-      return [];
+      let list = [];
+      if (!clean) list = [];
+      else if (KOREA_REGIONS[clean]) list = KOREA_REGIONS[clean];
+      else if (clean.startsWith("서울")) list = KOREA_REGIONS["서울"];
+      else if (clean.startsWith("경기")) list = KOREA_REGIONS["경기"];
+      else if (clean.startsWith("인천")) list = KOREA_REGIONS["인천"];
+      else if (clean.startsWith("강원")) list = KOREA_REGIONS["강원"];
+      else if (clean.startsWith("충청북") || clean === "충북") list = KOREA_REGIONS["충북"];
+      else if (clean.startsWith("충청남") || clean === "충남") list = KOREA_REGIONS["충남"];
+      else if (clean.startsWith("대전")) list = KOREA_REGIONS["대전"];
+      else if (clean.startsWith("세종")) list = KOREA_REGIONS["세종"];
+      else if (clean.startsWith("전라북") || clean === "전북") list = KOREA_REGIONS["전북"];
+      else if (clean.startsWith("전라남") || clean === "전남") list = KOREA_REGIONS["전남"];
+      else if (clean.startsWith("광주")) list = KOREA_REGIONS["광주"];
+      else if (clean.startsWith("경상북") || clean === "경북") list = KOREA_REGIONS["경북"];
+      else if (clean.startsWith("경상남") || clean === "경남") list = KOREA_REGIONS["경남"];
+      else if (clean.startsWith("대구")) list = KOREA_REGIONS["대구"];
+      else if (clean.startsWith("울산")) list = KOREA_REGIONS["울산"];
+      else if (clean.startsWith("부산")) list = KOREA_REGIONS["부산"];
+      else if (clean.startsWith("제주")) list = KOREA_REGIONS["제주"];
+      return [...list].sort((a, b) => a.localeCompare(b, "ko"));
     }
 
     function updateSigunSelectOptions(sidoVal, currentSigun = "") {
@@ -207,7 +229,7 @@
 
       const regionList = getSigunOptionsForSido(sidoVal);
       const customOpts = getCfg("region_sigun")?.options || [];
-      const merged = Array.from(new Set([...regionList, ...customOpts]));
+      const merged = Array.from(new Set([...regionList, ...customOpts])).sort((a, b) => a.localeCompare(b, "ko"));
 
       if (!sidoVal) {
         sigunEl.innerHTML = `<option value="">시/도를 먼저 선택하세요</option>` +
@@ -283,7 +305,7 @@
     ];
 
     const AS_MODAL_SECTION2_KEYS = [
-      "status", "visitor", "completed_date", "repair_note", "replaced_parts", "replacement_type"
+      "status", "visitor", "completed_date", "serial_number", "repair_note", "replaced_parts", "replacement_type"
     ];
 
     const AS_MODAL_LABEL_OVERRIDES = {
@@ -328,6 +350,14 @@
       document.querySelectorAll(".js-modal-status-select").forEach(sel => {
         if (sel.value !== val) {
           sel.value = val;
+        }
+      });
+    }
+
+    function syncModalSerialNumber(val) {
+      document.querySelectorAll(".js-modal-serial-input").forEach(inp => {
+        if (inp.value !== val) {
+          inp.value = val;
         }
       });
     }
@@ -409,15 +439,6 @@
       if (diff === null) return "-";
       if (diff === 0) return "당일 (0일)";
       return `${diff}일`;
-    }
-
-    function updateAsModalElapsedDays() {
-      const form = document.getElementById("asRecordForm");
-      const el = document.getElementById("asModalElapsedDisplay");
-      if (!form || !el) return;
-      const rDate = form.receipt_date?.value || "";
-      const cDate = form.completed_date?.value || "";
-      el.innerText = formatLeadDaysText(rDate, cDate);
     }
 
     function toggleMultiSelectChip(btnEl, inputId, wrapId, countId) {
@@ -561,15 +582,6 @@
       pushPhone("농가 전화 2", record.phone2);
       pushPhone(`대리점 전화${record.dealer_name ? ` (${record.dealer_name})` : ""}`, record.dealer_phone);
       return list;
-    }
-
-    function openCallSheet(record) {
-      const options = getRecordPhoneList(record);
-      if (options.length === 0) {
-        return showToast("등록된 전화번호가 없습니다.");
-      }
-      state.callSheetRecord = record;
-      render();
     }
 
     function handleMobilePhoneAction(recordId) {
@@ -1164,6 +1176,8 @@
         const symptomCatVal = (document.getElementById("inpSymptomCategory")?.value || f.symptom_category?.value || "").trim();
         const statusSelectEl = f.querySelector(".js-modal-status-select");
         const statusVal = statusSelectEl ? statusSelectEl.value : "접수";
+        const serialInputEl = f.querySelector(".js-modal-serial-input");
+        const serialVal = serialInputEl ? serialInputEl.value.trim() : (f.serial_number?.value.trim() || "");
 
         const payload = {
           customer_name: customerName,
@@ -1183,7 +1197,7 @@
           phone_action: f.phone_action?.value.trim() || "",
           special_note: f.special_note?.value.trim() || "",
           receipt_channel: f.receipt_channel?.value || "",
-          serial_number: f.serial_number?.value.trim() || "",
+          serial_number: serialVal,
           completed_date: f.completed_date?.value || null,
           visitor: f.visitor?.value.trim() || "",
           repair_note: f.repair_note?.value.trim() || "",
@@ -1851,7 +1865,7 @@
       `;
 
       const statusOpts = getCfg("status")?.options || ["접수","처리중","부품대기","타업체 수리 요청","프로그램 수정 대기","처리완료","보류"];
-      const sidoOpts = getCfg("region_sido")?.options || Object.keys(KOREA_REGIONS);
+      const sidoOpts = getSortedSidoOptions();
 
       const modelSet = new Set([
         ...(getCfg("model_name")?.options || []),
@@ -2206,7 +2220,6 @@
       const isFullSpan = (cfg.field_key === "address_detail" || cfg.field_type === "textarea" || isAsSymptomMulti);
       const fullSpan = isFullSpan ? "col-span-2" : "";
       const isPhone = PHONE_KEYS.includes(cfg.field_key);
-      const isAsDateTrigger = (cfg.field_key === "receipt_date" || cfg.field_key === "completed_date");
 
       if (isAsSymptomMulti) {
         const inputId = "inpSymptomCategory";
@@ -2253,8 +2266,12 @@
             ${opts.map(o => `<option value="${o}" ${val === o ? "selected" : ""}>${o}</option>`).join("")}
             ${val && !opts.includes(val) ? `<option value="${val}" selected>${val}</option>` : ""}
           </select>`;
+      } else if (cfg.field_key === "serial_number") {
+        const namePart = extraContext.skipName ? "" : `name="${nameAttr}"`;
+        const safeVal = String(val || "").replace(/"/g, "&quot;");
+        inputHtml = `<input type="text" ${namePart} value="${safeVal}" oninput="syncModalSerialNumber(this.value)" ${reqAttr} ${disAttr} class="js-modal-serial-input w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500" />`;
       } else if (cfg.field_key === "region_sido") {
-        const opts = (cfg.options && cfg.options.length > 0) ? cfg.options : Object.keys(KOREA_REGIONS);
+        const opts = getSortedSidoOptions();
         inputHtml = `
           <select name="${nameAttr}" onchange="updateSigunSelectOptions(this.value)" ${reqAttr} ${disAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500">
             <option value="">시/도 선택</option>
@@ -2265,7 +2282,7 @@
         const curSido = extraContext.sidoVal || "";
         const regionList = getSigunOptionsForSido(curSido);
         const customOpts = cfg.options || [];
-        const merged = Array.from(new Set([...regionList, ...customOpts]));
+        const merged = Array.from(new Set([...regionList, ...customOpts])).sort((a, b) => a.localeCompare(b, "ko"));
         inputHtml = `
           <select name="${nameAttr}" ${reqAttr} ${disAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500">
             <option value="">${curSido ? "시/군 선택" : "시/도를 먼저 선택하세요"}</option>
@@ -2281,8 +2298,7 @@
             ${val && !opts.includes(val) ? `<option value="${val}" selected>${val}</option>` : ""}
           </select>`;
       } else if (cfg.field_type === "date" || DATE_KEYS.includes(cfg.field_key)) {
-        const onChangeAttr = isAsDateTrigger ? `onchange="updateAsModalElapsedDays()"` : "";
-        inputHtml = `<input type="date" name="${nameAttr}" value="${val}" ${onChangeAttr} ${reqAttr} ${disAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500" />`;
+        inputHtml = `<input type="date" name="${nameAttr}" value="${val}" ${reqAttr} ${disAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500" />`;
       } else if (cfg.field_type === "textarea" || TEXTAREA_KEYS.includes(cfg.field_key)) {
         inputHtml = `<textarea name="${nameAttr}" rows="2" ${reqAttr} ${disAttr} class="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white disabled:bg-slate-100 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500">${val}</textarea>`;
       } else if (isPhone) {
@@ -2343,9 +2359,6 @@
       const section2Cols = AS_MODAL_SECTION2_KEYS.map(k => getCfg(k)).filter(Boolean);
       const customCols = state.configs.filter(c => !c.is_system);
 
-      const initReceipt = r.id ? (r.receipt_date || "") : today;
-      const initCompleted = r.completed_date || "";
-      const elapsedText = formatLeadDaysText(initReceipt, initCompleted);
       const curSido = r.region_sido || "";
 
       const expPayType = r.custom_fields?.expected_travel_payment_type ?? "";
@@ -2408,13 +2421,6 @@
         if (!r.id && c.field_key === "replacement_type") val = "해당없음";
         const modalLabel = AS_MODAL_LABEL_OVERRIDES[c.field_key] || c.field_label;
         const fieldHtml = renderDynamicInput(c, val, false, modalLabel, { sidoVal: curSido, skipName });
-        if (c.field_key === "completed_date") {
-          return fieldHtml + `
-            <div class="bg-white/95 border border-emerald-200 rounded-2xl px-3.5 py-2.5 flex justify-between items-center text-xs sm:text-sm">
-              <span class="font-bold text-emerald-900">⏱️ 소요일 </span>
-              <span id="asModalElapsedDisplay" class="font-extrabold text-emerald-700 text-base">${elapsedText}</span>
-            </div>`;
-        }
         if (c.field_key === "visit_date") {
           return fieldHtml + expectedTravelBoxHtml;
         }
@@ -2451,7 +2457,7 @@
               </div>
 
               <div class="grid grid-cols-2 gap-3 text-sm">
-                ${section2Cols.map(c => renderFieldItem(c, c.field_key === "status")).join("")}
+                ${section2Cols.map(c => renderFieldItem(c, c.field_key === "status" || c.field_key === "serial_number")).join("")}
               </div>
 
               ${customCols.length > 0 ? `
@@ -2532,7 +2538,7 @@
                   </select>
                   <button onclick="saveFieldConfig('${c.id}', '${c.field_key}')" class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold">적용</button>
                 ` : `<span class="text-xs text-slate-400">${isDate ? "날짜 입력형" : "기본 설정"}</span>`}
-                ${!c.is_system && hasDbId ? `<button onclick="deleteCustomField('${c.id}')" class="px-2 py-1 bg-red-50 text-red-600 rounded-lg text-xs font-bold">삭제</button>` : ""}
+                ${!c.is_system && hasDbId ? `<button onclick="deleteCustomField('${c.id}')" class="px-2.5 py-1 bg-red-50 text-red-600 rounded-lg text-xs font-bold">삭제</button>` : ""}
               </div>
             </div>
             ${hasDbId ? `
